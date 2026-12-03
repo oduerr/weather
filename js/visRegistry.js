@@ -302,6 +302,19 @@ window.VisRegistry = {
       .catch(err => console.error('FogPanel render error:', err));
   },
 
+  /**
+   * Fog layer panel visualizer (async)
+   * Fog / high-fog layer on a time axis, Plotly chart on #plot like Temperature.
+   */
+  fog_layer: function(data, location, model, config = {}) {
+    if (!window.FogLayerPanel || !window.FogLayerPanel.render) {
+      console.error('FogLayerPanel module not available');
+      return;
+    }
+    window.FogLayerPanel.render(data, location, model, config)
+      .catch(err => console.error('FogLayerPanel render error:', err));
+  },
+
   compare: function(data, location, model, config = {}) {
     if (!window.ComparePanel || !window.ComparePanel.render) {
       console.error('ComparePanel module not available');

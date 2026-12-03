@@ -350,10 +350,16 @@ window.FogPanel = (function () {
     return null;
   }
 
-  function buildSection(profile) {
+  /**
+   * @param {object} profile  Open-Meteo response with pressure-level cloud cover + height
+   * @param {{span?:number, keepEmpty?:boolean}} [opt]  span: metres shown above ground;
+   *        keepEmpty: keep hours without data as empty columns (regular time grid)
+   */
+  function buildSection(profile, opt) {
+    opt = opt || {};
     const h = profile.hourly, t = h.time || [];
     const ground = isNum(profile.elevation) ? profile.elevation : 400;
-    const zTop = ground + 1800, step = 25;
+    const zTop = ground + (opt.span || 1800), step = 25;
     const zGrid = [];
     for (let z = Math.ceil(ground / step) * step; z <= zTop; z += step) zGrid.push(z);
     const cols = [], base = [], top = [], times = [];
@@ -364,7 +370,10 @@ window.FogPanel = (function () {
         const c = h[`cloud_cover_${l}hPa`] && h[`cloud_cover_${l}hPa`][i];
         if (isNum(z) && isNum(c)) pts.push([z, c]);
       });
-      if (pts.length < 4) continue;
+      if (pts.length < 4) {
+        if (opt.keepEmpty) { times.push(t[i]); cols.push(zGrid.map(() => null)); base.push(null); top.push(null); }
+        continue;
+      }
       pts.sort((a, b) => a[0] - b[0]);
       const zs = pts.map(p => p[0]), cs = pts.map(p => p[1]);
       // below the lowest level above ground, hold that level's value down to the ground
@@ -498,6 +507,15 @@ window.FogPanel = (function () {
     await Promise.all([sectionDone, calibratedDone]);
   }
 
-  // Exposed pieces are used by the tests / console.
-  return { render, predictDay, dailyFromHourly, dailyObservations, clearSkyDay, computeCalibrated, buildSection };
+  /** True when (lat, lon) is close enough to the station the coefficients were fitted on. */
+  function isNear(lat, lon) {
+    const FM = window.FogModel;
+    return !!FM && distanceKm(lat, lon, FM.lat, FM.lon) <= NEAR_KM;
+  }
+
+  // Exposed pieces are shared with js/fogLayerPanel.js and used from the console.
+  return {
+    render, predictDay, dailyFromHourly, dailyObservations, clearSkyDay, computeCalibrated, buildSection,
+    getJson, loadCalibrationData, isNear, LEVELS
+  };
 })();

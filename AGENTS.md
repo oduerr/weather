@@ -106,6 +106,21 @@ This file captures project knowledge and guardrails so agents can make safe, hig
   - `render()` is async and guarded by a render token, so a slow fetch cannot overwrite a
     panel the user has switched to in the meantime.
 
+- `js/fogLayerPanel.js` → Fog layer panel (`window.FogLayerPanel`, panel id `fog_layer`)
+  - The fog / high-fog layer on a time axis, built like the Temperature panel: **one Plotly
+    chart on `#plot`** (sets `data-start-time` / `data-end-time`, calls `applyActiveView()` or
+    the default view), so view buttons, swipe and arrow keys work on it.
+  - Rows: cloud cover by height (heatmap + top / base of the lowest layer + "fog at ground"
+    strip + readout at the now line) · sunshine per hour (model bars, measured dots near
+    Konstanz) · temperature at the ground and at 850 hPa with inversion shading.
+  - Fetches its own data (`icon_seamless`, selected location; ignores `data` and `model`).
+    Reuses `FogPanel.getJson / buildSection / loadCalibrationData / computeCalibrated / isNear`,
+    so `fogPanel.js` must load first. Day labels show the calibrated chance of sun near Konstanz.
+  - Top and base come from pressure levels ~200 m apart: they are median-smoothed over 3 h
+    and drawn as steps that break at jumps > 200 m. Do not join them with vertical strokes.
+  - Legends are in-plot row captions (annotations), because compact mode drops axis titles.
+  - `render()` is async with a render token and re-checks `#panelSelect` before drawing.
+
 - `js/overviewPanel.js` → Calendar overview panel
   - Async render; fetches BrightSky past days for current week in parallel.
   - 7-column Mon–Sun grid; `min-width: 980px` container + `#plot overflow-x: auto`.
@@ -122,7 +137,7 @@ This file captures project knowledge and guardrails so agents can make safe, hig
 - Query params define the entire app state:
   - `lat`, `lon`, `name` (location)
   - `model` (one of `models[].id` in `main.js`)
-  - `panel` (`compare`, `temperature`, `uv_wind`, `overview`, `actuals`, `hourly`, `fog`) — default `compare`
+  - `panel` (`compare`, `temperature`, `uv_wind`, `overview`, `actuals`, `hourly`, `fog`, `fog_layer`) — default `compare`
   - `view` (`1d`, `2d`, `5d`, `all`)
 - Always use `updateUrlWithAppState()` when programmatically changing selections to keep history, back/forward, and deep links consistent.
 - `popstate` handler restores selections and triggers a re‑render; `restoreViewFromUrl(view)` handles `view` after render.

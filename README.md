@@ -13,6 +13,7 @@ A mobile-friendly weather forecast app with multiple models, interactive charts,
 | 🔀 **Compare** *(default)* | Overlay multiple forecast models side by side with temperature, rain, wind, UV, symbols |
 | 🕒 **Hourly** | Mobile-friendly swipeable tiles (every 3h by default — tap a tile to expand into hourly detail): weather symbol, temperature (colour-scaled), UV, wind (speed + direction), precipitation probability & amount. Day/night tinting, sunrise/sunset markers, "Now" highlighted |
 | 🌫️ **Fog** | Konstanz fog / high fog: calibrated chance of sun (raw models are far too sunny under winter high fog), expected hours of sun, brightness as a share of a clear day, a 7-day track record against the DWD station, and a time-height section of the cloud layer. Coefficients are fitted with `fit_fog_model.py` |
+| 🌁 **Fog layer** | The fog / high-fog layer on a time axis, like the Temperature panel: cloud by height with top and base of the layer, fog at the ground, sunshine per hour (model vs. measured) and the inversion. Works with 1d/2d/5d and swipe |
 | 🌡️ **Temperature** | Hourly temperature, precipitation, cloud cover, humidity, visibility with observed overlays |
 | ☀️ **UV & Wind** | UV index and wind speed/gusts with Beaufort scale; wind direction shown as arrows on the wind trace |
 | 📅 **Overview** | Calendar grid (Mon–Sun weeks); today highlighted; weekends tinted; past days filled with BrightSky observed data |

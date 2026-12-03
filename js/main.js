@@ -11,7 +11,7 @@ let measured_water_temp = null;
 // import { PANELS, PANEL_CONFIG, WEATHER_MODELS, LOCATIONS, DEFAULT_SETTINGS } from './config/appConfig.js';
 
 // For now, we'll define the configuration inline to maintain file:// compatibility
-const PANELS = ['temperature', 'overview', 'uv_wind', 'actuals', 'compare', 'hourly', 'fog'];
+const PANELS = ['temperature', 'overview', 'uv_wind', 'actuals', 'compare', 'hourly', 'fog', 'fog_layer'];
 const PANEL_CONFIG = {
   hourly: {
     enabled: true,
@@ -65,6 +65,14 @@ const PANEL_CONFIG = {
     enabled: true,
     title: 'Fog',
     description: 'Konstanz fog / high fog: calibrated chance of sun, brightness, cloud layer by height',
+    defaultView: '2d',
+    showEnsemble: false,
+    showCurrent: false
+  },
+  fog_layer: {
+    enabled: true,
+    title: 'Fog layer',
+    description: 'Fog / high-fog layer on a time axis: cloud by height, sunshine, inversion',
     defaultView: '2d',
     showEnsemble: false,
     showCurrent: false
@@ -352,7 +360,7 @@ if (urlParams.model && models.find(m => m.id === urlParams.model)) {
 // Set panel from URL or default
 const panelSelect = document.getElementById('panelSelect');
 if (urlParams.panel && panelSelect) {
-  const validPanels = ['temperature', 'overview', 'uv_wind', 'actuals', 'compare', 'hourly', 'fog'];
+  const validPanels = ['temperature', 'overview', 'uv_wind', 'actuals', 'compare', 'hourly', 'fog', 'fog_layer'];
   if (validPanels.includes(urlParams.panel)) {
     panelSelect.value = urlParams.panel;
   }
@@ -394,7 +402,7 @@ function toggleHelpOverlay() {
       ['1', '1 day'], ['2', '2 days'], ['5', '5 days'], ['a', 'All data'],
     ]},
     { title: '📊 Panels', rows: [
-      ['t', 'Temperature'], ['u', 'UV & Wind'], ['w', 'UV & Wind'], ['c', 'Compare'], ['o', 'Overview'], ['f', 'Fog'], ['r', 'Open Radar'],
+      ['t', 'Temperature'], ['u', 'UV & Wind'], ['w', 'UV & Wind'], ['c', 'Compare'], ['o', 'Overview'], ['f', 'Fog'], ['l', 'Fog layer'], ['r', 'Open Radar'],
     ]},
     { title: '🧭 Navigation', rows: [
       ['← →', 'Pan time axis'], ['↑ ↓', 'Cycle panels'],
@@ -1145,7 +1153,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (event.key === 'a') { event.preventDefault(); document.getElementById('viewAll')?.click(); }
 
     // 4. Panel shortcuts: t, u, c, o, f, r
-    const panelKeys = { t: 'temperature', u: 'uv_wind', w: 'uv_wind', c: 'compare', o: 'overview', f: 'fog' };
+    const panelKeys = { t: 'temperature', u: 'uv_wind', w: 'uv_wind', c: 'compare', o: 'overview', f: 'fog', l: 'fog_layer' };
     if (panelKeys[event.key]) {
       event.preventDefault();
       const sel = document.getElementById('panelSelect');

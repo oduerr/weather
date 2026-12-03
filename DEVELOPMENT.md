@@ -17,6 +17,7 @@ weather/
 │   ├── overviewPanel.js    # Calendar overview panel
 │   ├── fogPanel.js         # Fog panel: calibrated sun / brightness, cloud section (Konstanz)
 │   ├── fogModel.js         # Generated coefficients for the Fog panel (fit_fog_model.py)
+│   ├── fogLayerPanel.js    # Fog layer panel: cloud layer / sun / inversion on a time axis
 │   ├── visRegistry.js      # Panel router + actuals panel
 │   ├── main.js             # Orchestration, URL state, event handlers
 │   ├── locationPicker.js   # Map picker modal (Leaflet loaded on-demand)
@@ -72,6 +73,9 @@ Konstanz only for the calibrated part. Raw models are far too sunny under winter
 
 The track-record table recomputes the forecast for each of the past 7 days from the Open-Meteo previous-runs archive (`*_previous_day1`) and shows it next to the measurement. The time-height section interpolates `icon_seamless` pressure-level cloud cover onto a 25 m grid; levels are ~200 m apart, so base and top are coarse.
 
+### Fog layer (`fogLayerPanel.js`)
+The same fog information as a timeline in the style of the Temperature panel (Plotly on `#plot`, so 1d/2d/5d, swipe and arrow keys apply). Three rows on one time axis: cloud cover by height with the top and base of the lowest layer, a strip where fog reaches the ground and a readout of the current top; sunshine per hour (model, plus measured near Konstanz); temperature at the ground and at about 1500 m with the inversion shaded. Works for any location covered by ICON; the calibrated "chance of sun" day labels appear near Konstanz only. Heights are rough (pressure levels ~200 m apart).
+
 ### Actuals (`visRegistry.js`)
 Pure DOM, no Plotly. Renders a comparison table: Observed (fogcast station) | Observed (BrightSky) | Forecast.
 
@@ -122,4 +126,4 @@ Forecast cache key: `${lat},${lon},${model.id}` — 1 hour TTL in `localStorage`
 
 ## Keyboard shortcuts
 
-`1/2/5/a` view range · `t/u/c/o/f` panels · `r` radar · `←/→` pan · `↑/↓` panels · `Esc` toggle controls · `?` help overlay
+`1/2/5/a` view range · `t/u/c/o/f/l` panels · `r` radar · `←/→` pan · `↑/↓` panels · `Esc` toggle controls · `?` help overlay

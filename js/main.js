@@ -11,7 +11,7 @@ let measured_water_temp = null;
 // import { PANELS, PANEL_CONFIG, WEATHER_MODELS, LOCATIONS, DEFAULT_SETTINGS } from './config/appConfig.js';
 
 // For now, we'll define the configuration inline to maintain file:// compatibility
-const PANELS = ['temperature', 'overview', 'uv_wind', 'actuals', 'compare', 'hourly'];
+const PANELS = ['temperature', 'overview', 'uv_wind', 'actuals', 'compare', 'hourly', 'fog'];
 const PANEL_CONFIG = {
   hourly: {
     enabled: true,
@@ -57,6 +57,14 @@ const PANEL_CONFIG = {
     enabled: true,
     title: 'Compare',
     description: 'Overlay multiple weather models on one chart',
+    defaultView: '2d',
+    showEnsemble: false,
+    showCurrent: false
+  },
+  fog: {
+    enabled: true,
+    title: 'Fog',
+    description: 'Konstanz fog / high fog: calibrated chance of sun, brightness, cloud layer by height',
     defaultView: '2d',
     showEnsemble: false,
     showCurrent: false
@@ -344,7 +352,7 @@ if (urlParams.model && models.find(m => m.id === urlParams.model)) {
 // Set panel from URL or default
 const panelSelect = document.getElementById('panelSelect');
 if (urlParams.panel && panelSelect) {
-  const validPanels = ['temperature', 'overview', 'uv_wind', 'actuals', 'compare', 'hourly'];
+  const validPanels = ['temperature', 'overview', 'uv_wind', 'actuals', 'compare', 'hourly', 'fog'];
   if (validPanels.includes(urlParams.panel)) {
     panelSelect.value = urlParams.panel;
   }
@@ -386,7 +394,7 @@ function toggleHelpOverlay() {
       ['1', '1 day'], ['2', '2 days'], ['5', '5 days'], ['a', 'All data'],
     ]},
     { title: '📊 Panels', rows: [
-      ['t', 'Temperature'], ['u', 'UV & Wind'], ['w', 'UV & Wind'], ['c', 'Compare'], ['o', 'Overview'], ['r', 'Open Radar'],
+      ['t', 'Temperature'], ['u', 'UV & Wind'], ['w', 'UV & Wind'], ['c', 'Compare'], ['o', 'Overview'], ['f', 'Fog'], ['r', 'Open Radar'],
     ]},
     { title: '🧭 Navigation', rows: [
       ['← →', 'Pan time axis'], ['↑ ↓', 'Cycle panels'],
@@ -1136,8 +1144,8 @@ document.addEventListener('DOMContentLoaded', function() {
     if (event.key === '5') { event.preventDefault(); document.getElementById('view5d')?.click(); }
     if (event.key === 'a') { event.preventDefault(); document.getElementById('viewAll')?.click(); }
 
-    // 4. Panel shortcuts: t, u, c, o, r
-    const panelKeys = { t: 'temperature', u: 'uv_wind', w: 'uv_wind', c: 'compare', o: 'overview' };
+    // 4. Panel shortcuts: t, u, c, o, f, r
+    const panelKeys = { t: 'temperature', u: 'uv_wind', w: 'uv_wind', c: 'compare', o: 'overview', f: 'fog' };
     if (panelKeys[event.key]) {
       event.preventDefault();
       const sel = document.getElementById('panelSelect');

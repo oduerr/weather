@@ -15,6 +15,8 @@ weather/
 │   ├── plot.js             # Temperature and UV/Wind Plotly panels
 │   ├── comparePanel.js     # Compare panel (multi-model overlay)
 │   ├── overviewPanel.js    # Calendar overview panel
+│   ├── fogPanel.js         # Fog panel: calibrated sun / brightness, cloud section (Konstanz)
+│   ├── fogModel.js         # Generated coefficients for the Fog panel (fit_fog_model.py)
 │   ├── visRegistry.js      # Panel router + actuals panel
 │   ├── main.js             # Orchestration, URL state, event handlers
 │   ├── locationPicker.js   # Map picker modal (Leaflet loaded on-demand)
@@ -64,6 +66,11 @@ Plotly multi-subplot charts. Compact layout applied automatically when `window.i
 
 ### Overview (`overviewPanel.js`)
 Async render — fetches BrightSky historical data for past days of the current week in parallel with the forecast render. Calendar grid uses `repeat(7, minmax(0, 1fr))` columns; container has `min-width: 980px` so `#plot` handles horizontal scroll on mobile.
+
+### Fog (`fogPanel.js`, `fogModel.js`)
+Konstanz only for the calibrated part. Raw models are far too sunny under winter high fog, so the panel post-processes them in the browser: logistic regression for the chance of ≥ 1 h / ≥ 3 h of sun, linear quantile regression for hours of sun and for brightness (daily global radiation ÷ clear-sky radiation). Inputs are daily sunshine and radiation from ICON-D2, ICON-EU, ECMWF and ARPEGE plus the previous day's measurement (BrightSky → DWD Konstanz). Coefficients live in the generated `js/fogModel.js`; refit with `python fit_fog_model.py` (needs numpy, pandas, scipy, requests). Fitted on winter days (Nov–Feb) only.
+
+The track-record table recomputes the forecast for each of the past 7 days from the Open-Meteo previous-runs archive (`*_previous_day1`) and shows it next to the measurement. The time-height section interpolates `icon_seamless` pressure-level cloud cover onto a 25 m grid; levels are ~200 m apart, so base and top are coarse.
 
 ### Actuals (`visRegistry.js`)
 Pure DOM, no Plotly. Renders a comparison table: Observed (fogcast station) | Observed (BrightSky) | Forecast.
@@ -115,4 +122,4 @@ Forecast cache key: `${lat},${lon},${model.id}` — 1 hour TTL in `localStorage`
 
 ## Keyboard shortcuts
 
-`1/2/5/a` view range · `t/u/c/o` panels · `r` radar · `←/→` pan · `↑/↓` panels · `Esc` toggle controls · `?` help overlay
+`1/2/5/a` view range · `t/u/c/o/f` panels · `r` radar · `←/→` pan · `↑/↓` panels · `Esc` toggle controls · `?` help overlay

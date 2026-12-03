@@ -88,6 +88,24 @@ This file captures project knowledge and guardrails so agents can make safe, hig
   - Per tile: weather symbol, temp (blue→red colour scale), UV, wind (speed + direction arrow), precip prob + amount bar. Day/night tint via hourly `is_day` (fallback: sunrise/sunset). Sunrise/sunset marker tiles inserted by time.
   - Starts at the current Berlin hour; first tile marked "Now". Reuses `WeatherIcons` + plot.js wind-arrow convention. `is_day` is requested in `api.js` hourly vars.
 
+- `js/fogPanel.js` + `js/fogModel.js` → Fog panel (`window.FogPanel`, `window.FogModel`)
+  - Konstanz fog / high-fog outlook: calibrated chance of ≥ 1 h / ≥ 3 h sun, hours of sun and
+    "brightness" (daily radiation as a share of a clear-sky day) for today + 2 days; a 7-day
+    track record (forecast 24 h ahead vs. measured); a time-height section of model cloud cover.
+  - Fetches its own data (ignores `data` and `model`): Open-Meteo forecast (4 models at the
+    fixed point `FogModel.lat/lon`, `timezone=UTC`), Open-Meteo previous-runs (`_previous_day1`),
+    BrightSky (measured `sunshine` / `solar`, DWD Konstanz), Open-Meteo `icon_seamless`
+    pressure levels for the selected location. Cached 30 min via `WeatherStorage` (`fog:*` keys).
+  - `fogModel.js` is **generated** by `fit_fog_model.py` (logistic + linear-quantile coefficients
+    per lead, all ≥ 0). Do not edit it by hand; rerun the script to refit. The clear-sky formula
+    exists twice (`clear_sky_day` in the script, `clearSkyDay` in the panel) and must stay identical.
+  - Cards and track record only render within `NEAR_KM` (15 km) of the station; the cloud
+    section renders for any location.
+  - Its Plotly chart lives in `#fog-chart`, **not** `#plot`, so view buttons / swipe / saved
+    x-range do not apply to it. The panel removes the `js-plotly-plot` class from `#plot`.
+  - `render()` is async and guarded by a render token, so a slow fetch cannot overwrite a
+    panel the user has switched to in the meantime.
+
 - `js/overviewPanel.js` → Calendar overview panel
   - Async render; fetches BrightSky past days for current week in parallel.
   - 7-column Mon–Sun grid; `min-width: 980px` container + `#plot overflow-x: auto`.
@@ -104,7 +122,7 @@ This file captures project knowledge and guardrails so agents can make safe, hig
 - Query params define the entire app state:
   - `lat`, `lon`, `name` (location)
   - `model` (one of `models[].id` in `main.js`)
-  - `panel` (`compare`, `temperature`, `uv_wind`, `overview`, `actuals`, `hourly`) — default `compare`
+  - `panel` (`compare`, `temperature`, `uv_wind`, `overview`, `actuals`, `hourly`, `fog`) — default `compare`
   - `view` (`1d`, `2d`, `5d`, `all`)
 - Always use `updateUrlWithAppState()` when programmatically changing selections to keep history, back/forward, and deep links consistent.
 - `popstate` handler restores selections and triggers a re‑render; `restoreViewFromUrl(view)` handles `view` after render.

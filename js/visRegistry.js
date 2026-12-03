@@ -289,6 +289,19 @@ window.VisRegistry = {
     window.HourlyPanel.render(data, location, model, config);
   },
 
+  /**
+   * Fog panel visualizer (async, like overview)
+   * Calibrated fog / high-fog outlook for Konstanz; fetches its own data.
+   */
+  fog: function(data, location, model, config = {}) {
+    if (!window.FogPanel || !window.FogPanel.render) {
+      console.error('FogPanel module not available');
+      return;
+    }
+    window.FogPanel.render(data, location, model, config)
+      .catch(err => console.error('FogPanel render error:', err));
+  },
+
   compare: function(data, location, model, config = {}) {
     if (!window.ComparePanel || !window.ComparePanel.render) {
       console.error('ComparePanel module not available');

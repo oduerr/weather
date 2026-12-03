@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Fit the Konstanz fog / high-fog post-processing model used by the Fog panel.
+
+Writes js/fogModel.js (window.FogModel): plain coefficients that js/fogPanel.js
+applies in the browser to live Open-Meteo forecasts. No backend involved.
+
+What is fitted, per lead (0 = today, 1 = tomorrow, 2 = day after):
+  * logistic regression  -> P(sunshine >= 1 h) and P(sunshine >= 3 h)
+  * linear quantile regression (10/50/90 %) -> hours of sunshine
+  * linear quantile regression (10/50/90 %) -> brightness
+    (daily global radiation as a share of a clear-sky day)
+
+Inputs: daily sunshine hours and brightness from ICON-D2, ICON-EU, ECMWF IFS
+and ARPEGE (Open-Meteo previous-runs archive, lead-specific), plus what the
+DWD station Konstanz (02712) measured the day before.
+Target: DWD station Konstanz, winter days (Nov-Feb).
+
+All weights are constrained to be >= 0: the models are strongly correlated, and an
+unconstrained fit gives some of them negative weights ("sunnier ARPEGE means a
+darker day"), which is noise, not signal.
+
+Usage:  pip install numpy pandas scipy requests
+        python fit_fog_model.py            # downloads data, fits, writes js/fogModel.js
+"""
+import io, json, math, time, zipfile, datetime as dt
+import numpy as np, pandas as pd, requests
+from scipy.optimize import linprog, minimize
+
+LAT, LON = 47.668, 9.178          # ICON-D2 grid point next to the DWD station
+STATION = "02712"                 # DWD Konstanz
+MODELS = ["icon_d2", "icon_eu", "ecmwf_ifs025", "meteofrance_arpege_europe"]
+MODELS_BY_LEAD = {0: MODELS, 1: MODELS, 2: MODELS[1:]}   # ICON-D2 only reaches 48 h
+WINTER = [11, 12, 1, 2]
+PERIODS = [("2024-01-15", "2024-03-01"), ("2024-10-25", "2025-03-01"), ("2025-10-25", "2026-03-01"), ("2026-10-25", None)]
+CDC = "https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate"
+
+
+# ---- clear-sky reference: same formulas as js/fogPanel.js (keep in sync) ----
+def clear_sky_day(date):
+    """Clear-sky global radiation of one UTC day in Wh/m2 (Haurwitz), unscaled."""
+    n = date.timetuple().tm_yday
+    g = 2 * math.pi * (n - 1) / 365.0
+    decl = (0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g) - 0.006758 * math.cos(2 * g)
+            + 0.000907 * math.sin(2 * g) - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g))
+    eot = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g)
+                    - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))   # minutes
+    lat = math.radians(LAT)
+    total = 0.0
+    for m in range(5, 1440, 10):                       # 10-minute steps, mid-points
+        solar_min = m + eot + 4 * LON
+        ha = math.radians(solar_min / 4.0 - 180.0)
+        cz = math.sin(lat) * math.sin(decl) + math.cos(lat) * math.cos(decl) * math.cos(ha)
+        if cz > 0.01:
+            total += 1098.0 * cz * math.exp(-0.057 / cz) / 6.0
+    return total
+
+
+def dwd_zip(url):
+    z = zipfile.ZipFile(io.BytesIO(requests.get(url, timeout=300).content))
+    name = [n for n in z.namelist() if n.startswith("produkt")][0]
+    d = pd.read_csv(z.open(name), sep=";", na_values=-999)
+    d.columns = [c.strip() for c in d.columns]
+    return d
+
+
+def dwd_listing(path, pattern):
+    import re
+    html = requests.get(f"{CDC}/{path}/", timeout=60).text
+    return sorted(set(re.findall(pattern, html)))
+
+
+def observations():
+    """Daily sunshine hours and global radiation (Wh/m2) at DWD Konstanz."""
+    parts = []
+    for sub in ("historical", "recent", "now"):
+        files = dwd_listing(f"10_minutes/solar/{sub}", rf"10minutenwerte_SOLAR_{STATION}_[0-9a-z_]*\.zip")
+        for f in files[-1:]:
+            parts.append(dwd_zip(f"{CDC}/10_minutes/solar/{sub}/{f}")[["MESS_DATUM", "GS_10", "SD_10"]])
+    o = pd.concat(parts)
+    o["t"] = pd.to_datetime(o.MESS_DATUM.astype(str), format="%Y%m%d%H%M")
+    o = o.drop_duplicates("t").set_index("t").sort_index()["2024-01-01":]
+    g = o.GS_10.resample("D").agg(["sum", "count"])
+    s = o.SD_10.resample("D").agg(["sum", "count"])
+    rad = (g["sum"] * 2.7778).where(g["count"] >= 138)      # J/cm2 per 10 min -> Wh/m2 per day
+    sun = s["sum"].where(s["count"] >= 138)                 # hours
+    return sun, rad
+
+
+def forecasts():
+    """Daily model sunshine hours / radiation per lead from the previous-runs archive."""
+    hv = ",".join(v + s for v in ("sunshine_duration", "shortwave_radiation") for s in ("", "_previous_day1", "_previous_day2"))
+    frames = []
+    for a, b in PERIODS:
+        b = b or dt.date.today().isoformat()
+        for k in range(4):
+            try:
+                r = requests.get("https://previous-runs-api.open-meteo.com/v1/forecast", timeout=120, params=dict(
+                    latitude=LAT, longitude=LON, hourly=hv, models=",".join(MODELS), start_date=a, end_date=b, timezone="UTC"))
+                if r.status_code == 200:
+                    break
+            except requests.RequestException:
+                pass
+            time.sleep(3)
+        else:
+            raise RuntimeError(f"previous-runs request failed for {a}..{b}")
+        d = pd.DataFrame(r.json()["hourly"])
+        d["time"] = pd.to_datetime(d.time)
+        frames.append(d.set_index("time"))
+    h = pd.concat(frames)
+    out = {}
+    for m in MODELS:
+        for lead, suf in enumerate(("", "_previous_day1", "_previous_day2")):
+            sun = h.get(f"sunshine_duration{suf}_{m}")
+            rad = h.get(f"shortwave_radiation{suf}_{m}")
+            if sun is None or sun.notna().sum() < 24 * 60:
+                continue
+            out[f"{m}_sun_{lead}"] = (sun / 3600).resample("D").sum(min_count=20)
+            out[f"{m}_rad_{lead}"] = rad.resample("D").sum(min_count=20)
+    return pd.DataFrame(out)
+
+
+# ---- non-negative fits (plain coefficients the browser can apply) ----
+def fit_logistic(X, y, l2=1.0):
+    """Logistic regression with coefficients >= 0 and a small ridge penalty. Returns (coef, intercept)."""
+    X, y = np.asarray(X, float), np.asarray(y, float)
+    n, p = X.shape
+
+    def loss(w):
+        z = X @ w[:p] + w[p]
+        return np.sum(np.logaddexp(0, z) - y * z) + 0.5 * l2 * np.sum(w[:p] ** 2)
+
+    def grad(w):
+        r = 1 / (1 + np.exp(-(X @ w[:p] + w[p]))) - y
+        return np.concatenate([X.T @ r + l2 * w[:p], [r.sum()]])
+
+    res = minimize(loss, np.zeros(p + 1), jac=grad, method="L-BFGS-B", bounds=[(0, None)] * p + [(None, None)])
+    return res.x[:p], res.x[p]
+
+
+def fit_quantile(X, y, q):
+    """Linear quantile regression with coefficients >= 0 (linear programme). Returns (coef, intercept)."""
+    X, y = np.asarray(X, float), np.asarray(y, float)
+    n, p = X.shape
+    # variables: coef (p, >= 0), intercept (free), u+ (n), u- (n);  X b + b0 + u+ - u- = y
+    c = np.concatenate([np.zeros(p + 1), np.full(n, q), np.full(n, 1 - q)])
+    A = np.hstack([X, np.ones((n, 1)), np.eye(n), -np.eye(n)])
+    res = linprog(c, A_eq=A, b_eq=y, bounds=[(0, None)] * p + [(None, None)] + [(0, None)] * (2 * n), method="highs")
+    return res.x[:p], res.x[p]
+
+
+def cross_validate(fit, predict, X, y, folds=5, seed=0):
+    """Out-of-fold predictions for a fit(X, y) -> params / predict(params, X) pair."""
+    X, y = np.asarray(X, float), np.asarray(y, float)
+    idx = np.random.RandomState(seed).permutation(len(y))
+    out = np.empty(len(y))
+    for part in np.array_split(idx, folds):
+        train = np.setdiff1d(idx, part)
+        out[part] = predict(fit(X[train], y[train]), X[part])
+    return out
+
+
+def main():
+    sun, rad = observations()
+    F = forecasts()
+    cs = pd.Series({d: clear_sky_day(d) for d in F.index})
+    # scale the clear-sky reference so that sunny winter days come out near 100 %
+    k_raw = (rad / cs).dropna()
+    sunny = k_raw[(sun.reindex(k_raw.index) >= 6) & k_raw.index.month.isin(WINTER)]
+    scale = float(sunny.median())
+    cs = cs * scale
+    F["obs_sun"] = sun
+    F["obs_k"] = (rad / cs).clip(0, 1.1)
+    F["obs_sun_y"] = F.obs_sun.shift(1)
+    F["obs_k_y"] = F.obs_k.shift(1)
+    for c in [c for c in F.columns if "_rad_" in c]:
+        F[c.replace("_rad_", "_k_")] = (F[c] / cs).clip(0, 1.1)
+    F = F[F.index.month.isin(WINTER)]
+    model = dict(
+        version=1, fitted=dt.date.today().isoformat(), station="DWD Konstanz (02712)", lat=LAT, lon=LON,
+        clearSkyScale=round(scale, 4), models=MODELS, leads={},
+        trainedFrom=str(F.index.min().date()), trainedTo=str(F.dropna(subset=["obs_sun"]).index.max().date()))
+    for lead, mm in MODELS_BY_LEAD.items():
+        sun_cols = [f"{m}_sun_{lead}" for m in mm] + ["obs_sun_y"]
+        k_cols = [f"{m}_k_{lead}" for m in mm] + ["obs_k_y"]
+        X = F[sun_cols + ["obs_sun"]].dropna(); ys = X.pop("obs_sun")
+        K = F[k_cols + ["obs_k"]].dropna(); yk = K.pop("obs_k")
+        entry = dict(models=mm, n=int(len(X)), prob={}, sunQ={}, brightQ={})
+        rnd = lambda v: [round(float(c), 5) for c in v]
+        for thr in (1, 3):
+            y = (ys >= thr).astype(float)
+            cv = cross_validate(fit_logistic, lambda p, A: 1 / (1 + np.exp(-(A @ p[0] + p[1]))), X, y)
+            coef, b0 = fit_logistic(X, y)
+            brier, clim = float(((cv - y) ** 2).mean()), float(y.mean() * (1 - y.mean()))
+            entry["prob"][str(thr)] = dict(coef=rnd(coef), intercept=round(float(b0), 5), cvBrier=round(brier, 4), climBrier=round(clim, 4))
+            print(f"lead {lead} P(sun>={thr}h): n={len(X)} CV Brier {brier:.3f} (climatology {clim:.3f})  coef {rnd(coef)}")
+        for name, XX, yy, key in (("sun hours", X, ys, "sunQ"), ("brightness", K, yk, "brightQ")):
+            for q in (0.1, 0.5, 0.9):
+                coef, b0 = fit_quantile(XX, yy, q)
+                entry[key][str(q)] = dict(coef=rnd(coef), intercept=round(float(b0), 5))
+            med = cross_validate(lambda A, b: fit_quantile(A, b, 0.5), lambda p, A: A @ p[0] + p[1], XX, yy)
+            lo = cross_validate(lambda A, b: fit_quantile(A, b, 0.1), lambda p, A: A @ p[0] + p[1], XX, yy)
+            hi = cross_validate(lambda A, b: fit_quantile(A, b, 0.9), lambda p, A: A @ p[0] + p[1], XX, yy)
+            entry[key]["cvMAE"] = round(float(np.abs(med - yy).mean()), 4)
+            entry[key]["cvCoverage"] = round(float(((yy >= lo - 1e-9) & (yy <= hi + 1e-9)).mean()), 3)
+            print(f"lead {lead} {name}: CV MAE of median {entry[key]['cvMAE']:.3f}, 10-90 % band covers {entry[key]['cvCoverage']:.0%}  median coef {entry[key]['0.5']['coef']}")
+        model["leads"][str(lead)] = entry
+    js = ("// Generated by fit_fog_model.py - do not edit by hand.\n"
+          "// Coefficients of the Konstanz fog post-processing model (see js/fogPanel.js).\n"
+          "window.FogModel = " + json.dumps(model, indent=1) + ";\n")
+    open("js/fogModel.js", "w").write(js)
+    F.to_csv("fog_model_training_data.csv")
+    print("wrote js/fogModel.js; training days per lead:", {k: v["n"] for k, v in model["leads"].items()}, "clear-sky scale", round(scale, 3))
+
+
+if __name__ == "__main__":
+    main()

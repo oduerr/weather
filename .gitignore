@@ -7,3 +7,6 @@
 /fogcast-data/
 __pycache__/
 /fogcast-artifact*.html
+
+# written by fit_fog_model.py
+fog_model_training_data.csv

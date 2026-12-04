@@ -333,6 +333,8 @@
 
       <button onclick="(() => { const p = new URLSearchParams(window.location.search); window.open('./radar.html?lat=' + (p.get('lat')||'47.6952') + '&lon=' + (p.get('lon')||'9.1307'), '_blank'); })()" style="padding: 8px 12px; border-radius: 8px; border: 1px solid #007AFF; background: #007AFF; color: white; font-size: 14px; min-height: 44px;">🌧️ Radar</button>
 
+      <button onclick="window.open('./nebel.html', '_blank')" title="Säntis panorama with fog-top measurement" style="padding: 8px 12px; border-radius: 8px; border: 1px solid #007AFF; background: #007AFF; color: white; font-size: 14px; min-height: 44px;">🌁 Nebel</button>
+
       <div style="display: flex; align-items: center; gap: 4px; flex: 1; min-width: 120px;">
         <label for="panelSelect">📊</label>
         <select id="panelSelect">

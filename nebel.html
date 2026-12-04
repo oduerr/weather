@@ -115,7 +115,7 @@ a{color:var(--accent)}
 <li><b>Zuordnung Bild zu Gelände:</b> Die Ausrichtung des Fotos stimmt auf etwa 0,1°. Das verschiebt die abgelesene Höhe um rund 20 m in 10 km, 40 m in 20 km und 90 m in 50 km Entfernung. Für die Nebelobergrenze ist das der größere Fehler.</li>
 <li><b>Nicht messbar:</b> Gipfelterrasse, Gebäude und Turm sind von Hand ausgespart. Unter 1,5 km Entfernung ist die Angabe unbrauchbar.</li>
 </ul>
-<p class="note">Höhenlinien: weiß alle 100 m bis 25 km Entfernung, kräftiger alle 500 m bis 60 km. Gipfelnamen, Lage und Höhe: © OpenStreetMap-Mitwirkende. Beim Hineinzoomen lädt die Seite das Foto in voller Auflösung nach. Foto: Panoramakamera der Säntis-Schwebebahn, <a href="https://saentis.roundshot.com/">saentis.roundshot.com</a>. Geländemodell: Copernicus GLO-30 (ESA).</p>
+<p class="note">Höhenlinien: weiß alle 100 m bis 25 km Entfernung, kräftiger alle 500 m bis 60 km. Gipfelnamen, Lage und Höhe: © OpenStreetMap-Mitwirkende. Sobald der Bildschirm mehr Pixel zeigt als das halb aufgelöste Foto hergibt, lädt die Seite die volle Auflösung nach. Foto: Panoramakamera der Säntis-Schwebebahn, <a href="https://saentis.roundshot.com/">saentis.roundshot.com</a>. Geländemodell: Copernicus GLO-30 (ESA).</p>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -188,7 +188,7 @@ function paintTile(t){const hi=t.hi&&img.hi,im=hi?img.hi:img.lo;if(!im)return;co
 function paint(){tiles.forEach(paintTile);}
 function loadImg(src,cors){return new Promise((ok,bad)=>{const im=new Image();if(cors)im.crossOrigin='anonymous';im.onload=()=>ok(im);im.onerror=()=>bad(new Error('Bild nicht ladbar'));im.src=src;});}
 async function setImage(src,hiSrc,cors){const im=await loadImg(src,cors);img.lo=im;img.hi=im.naturalWidth>W*1.3?im:null;img.hiSrc=hiSrc||null;img.busy=false;img.cors=!!cors;for(const t of tiles)t.hi=false;paint();updateHi();}
-function updateHi(){if(!img.lo||!tiles.length)return;const want=cam.fov<16?true:(cam.fov>20?false:null);if(want===null)return;
+function updateHi(){if(!img.lo||!tiles.length)return;const r=view.clientHeight*Math.min(window.devicePixelRatio||1,2)/cam.fov/K,want=r>1.05?true:(r<0.85?false:null);if(want===null)return;
   const hf=deg(Math.atan(Math.tan(rad(cam.fov/2))*cam.aspect)),ya=((deg(yaw)%360)+360)%360;
   if(want&&!img.hi&&img.hiSrc&&!img.busy){img.busy=true;const tok=img.lo;loadImg(img.hiSrc,img.cors).then(im=>{if(img.lo!==tok)return;img.hi=im;img.busy=false;updateHi();}).catch(()=>{});}
   for(const t of tiles){const dd=Math.abs(((t.azc-ya+540)%360)-180),h=want&&!!img.hi&&dd<360/TILES/2+hf+2;if(h!==t.hi){t.hi=h;paintTile(t);}}}

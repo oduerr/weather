@@ -153,9 +153,9 @@ window.FogPanel = (function () {
    */
   function predictDay(fc, lead, prev, clear) {
     const FM = window.FogModel;
-    let L = FM.leads[String(lead)];
+    let L = FM.leads[String(lead)], coefLead = lead;
     // ICON-D2 only reaches 48 h: without it, use the coefficient set fitted without it.
-    if (L.models.some(m => !fc || !fc[m])) L = FM.leads['2'];
+    if (L.models.some(m => !fc || !fc[m])) { L = FM.leads['2']; coefLead = 2; }
     if (!fc || L.models.some(m => !fc[m]) || !prev) return null;
     const xs = L.models.map(m => fc[m].sun).concat([prev.sun]);
     const xk = L.models.map(m => clip(fc[m].rad / clear, 0, 1.1)).concat([prev.k]);
@@ -169,7 +169,11 @@ window.FogPanel = (function () {
       sun: q(L.sunQ, xs, 9),          // [10 %, 50 %, 90 %] hours
       k: q(L.brightQ, xk, 1.1),       // [10 %, 50 %, 90 %] share of a clear day
       raw: L.models.map(m => ({ id: m, sun: fc[m].sun, k: clip(fc[m].rad / clear, 0, 1.1) })),
-      usedModels: L.models
+      usedModels: L.models,
+      // Which coefficient set produced this, and its cross-validated Brier skill
+      // for "≥ 1 h sun" (1 = perfect, 0 = no better than the base rate).
+      coefLead,
+      skill: 1 - L.prob['1'].cvBrier / L.prob['1'].climBrier
     };
   }
 
@@ -285,6 +289,16 @@ window.FogPanel = (function () {
     return `<div class="fog-bar"><i style="left:${l}%;width:${Math.max(h - l, 1)}%"></i><b style="left:${m}%"></b></div>`;
   }
 
+  /** One line per card: which lead the forecast is for and how reliable that lead is. */
+  function leadNote(lead, f) {
+    const what = ['same day', 'one day ahead', 'two days ahead'][lead] || `${lead} days ahead`;
+    if (f.coefLead !== lead) {
+      return `<strong>Lead ${lead}</strong> (${what}), using the weights without ICON-D2 · reliability not validated for this fallback`;
+    }
+    const caveat = lead === 0 ? ', an upper bound' : '';
+    return `<strong>Lead ${lead}</strong> (${what}) · reliability: skill <strong>${f.skill.toFixed(2)}</strong>${caveat}`;
+  }
+
   function cardHtml(d) {
     const name = ['Today', 'Tomorrow', ''][d.lead] || '';
     const title = `${name ? name + ' · ' : ''}${dayLabel(d.day)}`;
@@ -311,6 +325,7 @@ window.FogPanel = (function () {
         ${rangeBar(f.k[0], f.k[1], f.k[2], 1.1)}</div>
       ${soFar}
       <div class="fog-note">Raw models, hours of sun: ${raw}</div>
+      <div class="fog-note fog-lead">${leadNote(d.lead, f)}</div>
     </div>`;
   }
 
@@ -496,7 +511,7 @@ window.FogPanel = (function () {
         document.getElementById('fog-foot').innerHTML =
           `Method: logistic and quantile regression on ${FM.models.map(m => MODEL_LABEL[m] || m).join(', ')} sunshine and radiation plus the previous day's measurement, ` +
           `fitted on ${leads['1'].n} winter days (${FM.trainedFrom} to ${FM.trainedTo}) at ${FM.station}. ` +
-          `Cross-validated Brier score for "≥ 1 h sun" one day ahead: ${leads["1"].prob["1"].cvBrier.toFixed(2)} (climatology ${leads["1"].prob["1"].climBrier.toFixed(2)}; lower is better). ` +
+          `Skill on each card is the cross-validated Brier skill score for "≥ 1 h sun" at that lead: 1 is perfect, 0 is no better than always quoting the long-term frequency. The same-day value is optimistic, because its test data include model runs from the day itself. ` +
           `Fitted for November–February; outside winter the numbers are not reliable. Days are UTC days.`;
       }).catch(e => {
         console.warn('Fog panel: calibrated forecast failed', e);

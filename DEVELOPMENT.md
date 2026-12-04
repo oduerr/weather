@@ -70,6 +70,7 @@ Async render — fetches BrightSky historical data for past days of the current 
 
 ### Fog (`fogPanel.js`, `fogModel.js`)
 Konstanz only for the calibrated part. Raw models are far too sunny under winter high fog, so the panel post-processes them in the browser: logistic regression for the chance of ≥ 1 h / ≥ 3 h of sun, linear quantile regression for hours of sun and for brightness (daily global radiation ÷ clear-sky radiation). Inputs are daily sunshine and radiation from ICON-D2, ICON-EU, ECMWF and ARPEGE plus the previous day's measurement (BrightSky → DWD Konstanz). Coefficients live in the generated `js/fogModel.js`; refit with `python fit_fog_model.py` (needs numpy, pandas, scipy, requests). Fitted on winter days (Nov–Feb) only.
+Each card also shows the chance of at least 20 minutes of sun for every daylight hour (`hourlyChances` in `fogPanel.js`). It is a logistic model on the two daily probabilities plus the time of day (`leads[..].hourly` in `fogModel.js`), not on hourly model output, and is capped at the daily chance. Near Konstanz the Fog layer panel's sun row shows the same hourly chances in percent, with the measured share of each past hour that was sunny.
 
 The track-record table recomputes the forecast for each of the past 7 days from the Open-Meteo previous-runs archive (`*_previous_day1`) and shows it next to the measurement. The time-height section interpolates `icon_seamless` pressure-level cloud cover onto a 25 m grid; levels are ~200 m apart, so base and top are coarse.
 

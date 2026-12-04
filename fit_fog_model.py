@@ -9,6 +9,8 @@ What is fitted, per lead (0 = today, 1 = tomorrow, 2 = day after):
   * linear quantile regression (10/50/90 %) -> hours of sunshine
   * linear quantile regression (10/50/90 %) -> brightness
     (daily global radiation as a share of a clear-sky day)
+  * logistic regression -> P(at least 20 min of sunshine within one UTC hour),
+    from the two daily probabilities and the time of day (no hourly model input)
 
 Inputs: daily sunshine hours and brightness from ICON-D2, ICON-EU, ECMWF IFS
 and ARPEGE (Open-Meteo previous-runs archive, lead-specific), plus what the
@@ -55,6 +57,25 @@ def clear_sky_day(date):
     return total
 
 
+def sun_geometry(day, hour_end, lat=LAT, lon=LON):
+    """(sine of solar elevation, hours from solar noon) at the middle of the UTC hour
+    ending at hour_end. Same formulas as sunGeometry() in js/fogPanel.js (keep in sync)."""
+    n = day.timetuple().tm_yday
+    g = 2 * math.pi * (n - 1) / 365.0
+    decl = (0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g) - 0.006758 * math.cos(2 * g)
+            + 0.000907 * math.sin(2 * g) - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g))
+    eot = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g)
+                    - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))
+    solar_min = hour_end * 60 - 30 + eot + 4 * lon
+    ha = math.radians(solar_min / 4.0 - 180.0)
+    la = math.radians(lat)
+    return (math.sin(la) * math.sin(decl) + math.cos(la) * math.cos(decl) * math.cos(ha), (solar_min - 720) / 60.0)
+
+
+HOUR_MIN_SUN = 20 / 60.0                      # an hour counts as sunny with >= 20 min of sunshine
+HOUR_MIN_ELEV = math.sin(math.radians(5))     # only hours with the sun more than 5 deg up
+
+
 def dwd_zip(url):
     z = zipfile.ZipFile(io.BytesIO(requests.get(url, timeout=300).content))
     name = [n for n in z.namelist() if n.startswith("produkt")][0]
@@ -70,7 +91,8 @@ def dwd_listing(path, pattern):
 
 
 def observations():
-    """Daily sunshine hours and global radiation (Wh/m2) at DWD Konstanz."""
+    """Daily sunshine hours and global radiation (Wh/m2) at DWD Konstanz, plus hourly
+    sunshine hours (UTC hour ending at the label)."""
     parts = []
     for sub in ("historical", "recent", "now"):
         files = dwd_listing(f"10_minutes/solar/{sub}", rf"10minutenwerte_SOLAR_{STATION}_[0-9a-z_]*\.zip")
@@ -83,7 +105,8 @@ def observations():
     s = o.SD_10.resample("D").agg(["sum", "count"])
     rad = (g["sum"] * 2.7778).where(g["count"] >= 138)      # J/cm2 per 10 min -> Wh/m2 per day
     sun = s["sum"].where(s["count"] >= 138)                 # hours
-    return sun, rad
+    hh = o.SD_10.resample("h", closed="right", label="right").agg(["sum", "count"])
+    return sun, rad, hh["sum"].where(hh["count"] == 6)
 
 
 def forecasts():
@@ -120,8 +143,9 @@ def forecasts():
 
 
 # ---- non-negative fits (plain coefficients the browser can apply) ----
-def fit_logistic(X, y, l2=1.0):
-    """Logistic regression with coefficients >= 0 and a small ridge penalty. Returns (coef, intercept)."""
+def fit_logistic(X, y, l2=1.0, nonneg=True):
+    """Logistic regression with a small ridge penalty and, by default, coefficients >= 0.
+    Returns (coef, intercept)."""
     X, y = np.asarray(X, float), np.asarray(y, float)
     n, p = X.shape
 
@@ -133,7 +157,7 @@ def fit_logistic(X, y, l2=1.0):
         r = 1 / (1 + np.exp(-(X @ w[:p] + w[p]))) - y
         return np.concatenate([X.T @ r + l2 * w[:p], [r.sum()]])
 
-    res = minimize(loss, np.zeros(p + 1), jac=grad, method="L-BFGS-B", bounds=[(0, None)] * p + [(None, None)])
+    res = minimize(loss, np.zeros(p + 1), jac=grad, method="L-BFGS-B", bounds=[(0 if nonneg else None, None)] * p + [(None, None)])
     return res.x[:p], res.x[p]
 
 
@@ -160,7 +184,7 @@ def cross_validate(fit, predict, X, y, folds=5, seed=0):
 
 
 def main():
-    sun, rad = observations()
+    sun, rad, sun_hourly = observations()
     F = forecasts()
     cs = pd.Series({d: clear_sky_day(d) for d in F.index})
     # scale the clear-sky reference so that sunny winter days come out near 100 %
@@ -176,7 +200,7 @@ def main():
         F[c.replace("_rad_", "_k_")] = (F[c] / cs).clip(0, 1.1)
     F = F[F.index.month.isin(WINTER)]
     model = dict(
-        version=1, fitted=dt.date.today().isoformat(), station="DWD Konstanz (02712)", lat=LAT, lon=LON,
+        version=2, hourMinSun=20, hourMinElevDeg=5, fitted=dt.date.today().isoformat(), station="DWD Konstanz (02712)", lat=LAT, lon=LON,
         clearSkyScale=round(scale, 4), models=MODELS, leads={},
         trainedFrom=str(F.index.min().date()), trainedTo=str(F.dropna(subset=["obs_sun"]).index.max().date()))
     for lead, mm in MODELS_BY_LEAD.items():
@@ -203,6 +227,21 @@ def main():
             entry[key]["cvMAE"] = round(float(np.abs(med - yy).mean()), 4)
             entry[key]["cvCoverage"] = round(float(((yy >= lo - 1e-9) & (yy <= hi + 1e-9)).mean()), 3)
             print(f"lead {lead} {name}: CV MAE of median {entry[key]['cvMAE']:.3f}, 10-90 % band covers {entry[key]['cvCoverage']:.0%}  median coef {entry[key]['0.5']['coef']}")
+        # hourly: P(>= 20 min sun in the hour) from the two daily probabilities and the time of day
+        logit = lambda q: np.log(np.clip(q, 1e-3, 1 - 1e-3) / (1 - np.clip(q, 1e-3, 1 - 1e-3)))
+        pd1, pd3 = [1 / (1 + np.exp(-(X.values.astype(float) @ np.array(entry["prob"][t]["coef"], float) + entry["prob"][t]["intercept"]))) for t in ("1", "3")]
+        rows, yh = [], []
+        for day, a, b in zip(X.index, logit(pd1), logit(pd3)):
+            for hour_end in range(5, 20):
+                se, hn = sun_geometry(day, hour_end)
+                obs_h = sun_hourly.get(day + pd.Timedelta(hours=hour_end), np.nan)
+                if se < HOUR_MIN_ELEV or np.isnan(obs_h):
+                    continue
+                rows.append([a, b, se, hn, hn * hn]); yh.append(float(obs_h >= HOUR_MIN_SUN))
+        coef, b0 = fit_logistic(np.array(rows), np.array(yh), nonneg=False)
+        entry["hourly"] = dict(features=["logit P(day>=1h)", "logit P(day>=3h)", "sin(elevation)", "hours from solar noon", "(hours from solar noon)^2"],
+                               coef=rnd(coef), intercept=round(float(b0), 5), n=len(yh), baseRate=round(float(np.mean(yh)), 3))
+        print(f"lead {lead} hourly P(>=20 min): n={len(yh)} hours, base rate {np.mean(yh):.2f}, coef {rnd(coef)} intercept {b0:.3f}")
         model["leads"][str(lead)] = entry
     js = ("// Generated by fit_fog_model.py - do not edit by hand.\n"
           "// Coefficients of the Konstanz fog post-processing model (see js/fogPanel.js).\n"

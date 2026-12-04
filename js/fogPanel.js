@@ -93,6 +93,46 @@ window.FogPanel = (function () {
     return total;
   }
 
+  /**
+   * Sine of the solar elevation and hours from solar noon at the middle of the UTC
+   * hour ending at hourEnd. Same formulas as sun_geometry() in fit_fog_model.py.
+   */
+  function sunGeometry(dateStr, hourEnd, lat, lon) {
+    const d = new Date(dateStr + 'T00:00:00Z');
+    const n = Math.round((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400000) + 1;
+    const g = 2 * Math.PI * (n - 1) / 365;
+    const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g)
+      + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+    const eot = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g)
+      - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+    const solarMin = hourEnd * 60 - 30 + eot + 4 * lon;
+    const ha = (solarMin / 4 - 180) * Math.PI / 180, la = lat * Math.PI / 180;
+    return {
+      se: Math.sin(la) * Math.sin(decl) + Math.cos(la) * Math.cos(decl) * Math.cos(ha),
+      hn: (solarMin - 720) / 60
+    };
+  }
+
+  /**
+   * Chance of at least 20 min of sun in each daylight hour of a day, from the two
+   * daily probabilities and the time of day (coefficients: FogModel.leads[..].hourly).
+   * Never above the daily chance of at least 1 h. Returns [{ hourEnd (UTC), p }].
+   */
+  function hourlyChances(H, p1, p3raw, dateStr) {
+    const FM = window.FogModel;
+    if (!H || !dateStr) return [];
+    const logit = q => { const c = clip(q, 1e-3, 1 - 1e-3); return Math.log(c / (1 - c)); };
+    const minSe = Math.sin((FM.hourMinElevDeg || 5) * Math.PI / 180);
+    const out = [];
+    for (let hourEnd = 5; hourEnd < 20; hourEnd++) {
+      const { se, hn } = sunGeometry(dateStr, hourEnd, FM.lat, FM.lon);
+      if (se < minSe) continue;
+      const z = dot(H.coef, [logit(p1), logit(p3raw), se, hn, hn * hn]) + H.intercept;
+      out.push({ hourEnd, p: Math.min(sigmoid(z), p1) });
+    }
+    return out;
+  }
+
   // ---------- turning hourly model output into daily predictors ----------
   /**
    * Daily sunshine hours and radiation sums per model from an hourly (UTC)
@@ -151,7 +191,7 @@ window.FogPanel = (function () {
    * @param {number} clear   clear-sky Wh/m2 of that day (already scaled)
    * @returns null if a needed model is missing
    */
-  function predictDay(fc, lead, prev, clear) {
+  function predictDay(fc, lead, prev, clear, dateStr) {
     const FM = window.FogModel;
     let L = FM.leads[String(lead)], coefLead = lead;
     // ICON-D2 only reaches 48 h: without it, use the coefficient set fitted without it.
@@ -160,7 +200,8 @@ window.FogPanel = (function () {
     const xs = L.models.map(m => fc[m].sun).concat([prev.sun]);
     const xk = L.models.map(m => clip(fc[m].rad / clear, 0, 1.1)).concat([prev.k]);
     const p1 = sigmoid(dot(L.prob['1'].coef, xs) + L.prob['1'].intercept);
-    const p3 = Math.min(p1, sigmoid(dot(L.prob['3'].coef, xs) + L.prob['3'].intercept));
+    const p3raw = sigmoid(dot(L.prob['3'].coef, xs) + L.prob['3'].intercept);
+    const p3 = Math.min(p1, p3raw);
     const q = (set, x, hi) => ['0.1', '0.5', '0.9']
       .map(k => clip(dot(set[k].coef, x) + set[k].intercept, 0, hi))
       .sort((a, b) => a - b);
@@ -170,6 +211,7 @@ window.FogPanel = (function () {
       k: q(L.brightQ, xk, 1.1),       // [10 %, 50 %, 90 %] share of a clear day
       raw: L.models.map(m => ({ id: m, sun: fc[m].sun, k: clip(fc[m].rad / clear, 0, 1.1) })),
       usedModels: L.models,
+      hours: hourlyChances(L.hourly, p1, p3raw, dateStr),   // chance of ≥ 20 min sun per hour
       // Which coefficient set produced this, and its cross-validated Brier skill
       // for "≥ 1 h sun" (1 = perfect, 0 = no better than the base rate).
       coefLead,
@@ -237,7 +279,7 @@ window.FogPanel = (function () {
     let chain = measured(addDays(cal.today, -1));
     for (let lead = 0; lead <= 2; lead++) {
       const day = addDays(cal.today, lead);
-      const f = predictDay(fcDaily[day], lead, chain, clear(day));
+      const f = predictDay(fcDaily[day], lead, chain, clear(day), day);
       days.push({ day, lead, f, prevMeasured: !!(chain && chain.measured), obs: obs[day] || null, clear: clear(day) });
       chain = measured(day) || (f ? { sun: f.sun[1], k: f.k[1], measured: false } : null);
     }
@@ -272,6 +314,10 @@ window.FogPanel = (function () {
       #fog-panel .fog-bar { position: relative; height: 10px; border-radius: 5px; background: #ececec; margin: 4px 0 2px; }
       #fog-panel .fog-bar i { position: absolute; top: 0; bottom: 0; border-radius: 5px; background: #9dc8f7; }
       #fog-panel .fog-bar b { position: absolute; top: -3px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: #1b64be; }
+      #fog-panel .fog-hours { display: flex; gap: 2px; align-items: flex-end; height: 54px; margin-top: 4px; }
+      #fog-panel .fog-hours span { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; }
+      #fog-panel .fog-hours i { display: block; background: #f2a600; border-radius: 3px 3px 0 0; }
+      #fog-panel .fog-hours em { font-style: normal; font-size: 10px; color: #666; text-align: center; height: 14px; line-height: 14px; border-top: 1px solid #c2c2c2; }
       #fog-panel .fog-tw { overflow-x: auto; }
       #fog-panel table { border-collapse: collapse; width: 100%; font-size: 13px; background: #fff; }
       #fog-panel th, #fog-panel td { padding: 6px 8px; border-bottom: 1px solid #e7e7e7; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -287,6 +333,27 @@ window.FogPanel = (function () {
   function rangeBar(lo, mid, hi, max) {
     const l = clip(lo / max, 0, 1) * 100, h = clip(hi / max, 0, 1) * 100, m = clip(mid / max, 0, 1) * 100;
     return `<div class="fog-bar"><i style="left:${l}%;width:${Math.max(h - l, 1)}%"></i><b style="left:${m}%"></b></div>`;
+  }
+
+  /** Local (Europe/Berlin) clock hour at which the UTC hour ending at hourEnd starts. */
+  function localStartHour(dateStr, hourEnd) {
+    const t = new Date(Date.parse(dateStr + 'T00:00:00Z') + (hourEnd - 1) * 3600000);
+    return parseInt(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Berlin' }).format(t), 10) % 24;
+  }
+
+  /** Small bar strip: chance of at least 20 min of sun for each daylight hour. */
+  function hourStrip(dateStr, f) {
+    if (!f.hours || !f.hours.length) return '';
+    const best = f.hours.reduce((a, b) => (b.p > a.p ? b : a));
+    const bh = localStartHour(dateStr, best.hourEnd);
+    // Bars show the shape of the day: scaled to the highest hour, but never finer than 30 % full scale.
+    const scale = Math.max(best.p, 0.3);
+    const bars = f.hours.map(h => {
+      const lh = localStartHour(dateStr, h.hourEnd);
+      return `<span title="${lh}–${lh + 1} h: ${pct(h.p)} %"><i style="height:${Math.max(1, Math.round(h.p / scale * 38))}px"></i><em>${lh}</em></span>`;
+    }).join('');
+    return `<div class="fog-row">Sun by the hour: most likely <strong>${bh}–${bh + 1} h</strong> (${pct(best.p)} %)
+      <div class="fog-hours" role="img" aria-label="Chance of at least 20 minutes of sun for each hour; highest ${pct(best.p)} percent at ${bh} to ${bh + 1} h">${bars}</div></div>`;
   }
 
   /** One line per card: which lead the forecast is for and how reliable that lead is. */
@@ -324,6 +391,7 @@ window.FogPanel = (function () {
       <div class="fog-row">Brightness: <strong>${pct(f.k[1])} %</strong> of a clear day (${pct(f.k[0])}–${pct(f.k[2])}) · ${brightnessWord(f.k[1])}
         ${rangeBar(f.k[0], f.k[1], f.k[2], 1.1)}</div>
       ${soFar}
+      ${hourStrip(d.day, f)}
       <div class="fog-note">Raw models, hours of sun: ${raw}</div>
       <div class="fog-note fog-lead">${leadNote(d.lead, f)}</div>
     </div>`;
@@ -512,6 +580,7 @@ window.FogPanel = (function () {
           `Method: logistic and quantile regression on ${FM.models.map(m => MODEL_LABEL[m] || m).join(', ')} sunshine and radiation plus the previous day's measurement, ` +
           `fitted on ${leads['1'].n} winter days (${FM.trainedFrom} to ${FM.trainedTo}) at ${FM.station}. ` +
           `Skill on each card is the cross-validated Brier skill score for "≥ 1 h sun" at that lead: 1 is perfect, 0 is no better than always quoting the long-term frequency. The same-day value is optimistic, because its test data include model runs from the day itself. ` +
+          `"Sun by the hour" is the chance of at least ${FM.hourMinSun || 20} minutes of sun within that hour (the number is the highest hour; a full-height bar is that value, or 30 % if it is lower); it follows from the day's chance and the typical time of day, not from hourly model output. ` +
           `Fitted for November–February; outside winter the numbers are not reliable. Days are UTC days.`;
       }).catch(e => {
         console.warn('Fog panel: calibrated forecast failed', e);
@@ -531,6 +600,6 @@ window.FogPanel = (function () {
   // Exposed pieces are shared with js/fogLayerPanel.js and used from the console.
   return {
     render, predictDay, dailyFromHourly, dailyObservations, clearSkyDay, computeCalibrated, buildSection,
-    getJson, loadCalibrationData, isNear, LEVELS
+    getJson, loadCalibrationData, isNear, sunGeometry, localStartHour, LEVELS
   };
 })();

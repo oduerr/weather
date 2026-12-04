@@ -152,25 +152,40 @@ window.FogLayerPanel = (function () {
     ];
 
     // --- row 2: sunshine per hour ---
-    // zero hours are left out, so their outline does not draw a line along the axis
-    const sunModel = (h.sunshine_duration || []).map(v => (isNum(v) && v > 0 ? v / 60 : null));
-    // Near Konstanz the bars fade with the calibrated chance of sun for that day, so a
-    // "sunny" model hour on a day with a 6 % chance does not shout.
-    const chance = {};
-    if (cal && cal.result) cal.result.days.forEach(d => { if (d.f) chance[d.day] = d.f.p1; });
-    const alpha = t => (t.slice(0, 10) in chance ? 0.1 + 0.75 * chance[t.slice(0, 10)] : 0.45);
-    traces.push({
-      type: 'bar', x: times, y: sunModel, xaxis: 'x', yaxis: 'y2', name: 'Raw model',
-      marker: { color: times.map(t => `rgba(242, 166, 0, ${alpha(t).toFixed(2)})`), line: { color: times.map(t => `rgba(242, 166, 0, ${Math.min(1, alpha(t) + 0.35).toFixed(2)})`), width: 1 } }, width: 3600 * 1000 * 0.8, offset: -3600 * 1000 * 0.9,
-      hovertemplate: 'model: %{y:.0f} min of sun (often too sunny in fog)<extra></extra>'
-    });
+    // Near Konstanz: calibrated chance of at least 20 min of sun in each hour (%), with
+    // the measured share of each past hour that was sunny (%) on the same axis.
+    // Elsewhere: raw model minutes of sun per hour (no calibration exists there).
+    const hourly = [];
+    if (cal && cal.result) {
+      cal.result.days.forEach(d => (d.f && d.f.hours || []).forEach(hh => {
+        const t = toBerlin(new Date(Date.parse(d.day + 'T00:00:00Z') + hh.hourEnd * HOUR).toISOString());
+        hourly.push({ t: shift(t, -HOUR / 2), p: hh.p * 100 });   // bar centred on the hour
+      }));
+    }
+    const sunPct = hourly.length > 0;
+    if (sunPct) {
+      traces.push({
+        type: 'bar', x: hourly.map(r => r.t), y: hourly.map(r => Math.max(r.p, 0.6)), xaxis: 'x', yaxis: 'y2', name: 'Chance of sun',
+        marker: { color: C.sunModel, line: { color: '#d28e05', width: 1 } }, width: HOUR * 0.8,
+        customdata: hourly.map(r => r.p),
+        hovertemplate: 'chance of ≥ 20 min sun this hour: %{customdata:.0f} %<extra></extra>'
+      });
+    } else {
+      // zero hours are left out, so their outline does not draw a line along the axis
+      const sunModel = (h.sunshine_duration || []).map(v => (isNum(v) && v > 0 ? v / 60 : null));
+      traces.push({
+        type: 'bar', x: times, y: sunModel, xaxis: 'x', yaxis: 'y2', name: 'Raw model',
+        marker: { color: 'rgba(242, 166, 0, 0.45)', line: { color: 'rgba(242, 166, 0, 0.8)', width: 1 } }, width: 3600 * 1000 * 0.8, offset: -3600 * 1000 * 0.9,
+        hovertemplate: 'model: %{y:.0f} min of sun (often too sunny in fog)<extra></extra>'
+      });
+    }
     let hasObs = false;
     if (cal && cal.obs && Array.isArray(cal.obs.weather)) {
       const ox = [], oy = [];
       cal.obs.weather.forEach(r => {
         if (!isNum(r.sunshine)) return;
         const t = toBerlin(r.timestamp);
-        if (t >= start && t <= now) { ox.push(t); oy.push(r.sunshine); }
+        if (t >= start && t <= now) { ox.push(t); oy.push(sunPct ? r.sunshine / 60 * 100 : r.sunshine); }
       });
       if (ox.length) {
         hasObs = true;
@@ -178,7 +193,7 @@ window.FogLayerPanel = (function () {
           type: 'scatter', mode: 'lines+markers', x: ox.map(t => shift(t, -HOUR / 2)), y: oy,
           xaxis: 'x', yaxis: 'y2', name: 'Measured',
           line: { color: C.sunObs, width: 1 }, marker: { color: C.sunObs, size: compact ? 4 : 6, line: { color: '#fff', width: 1 } },
-          hovertemplate: 'measured: %{y:.0f} min of sun<extra></extra>'
+          hovertemplate: sunPct ? 'measured: sun during %{y:.0f} % of the hour<extra></extra>' : 'measured: %{y:.0f} min of sun<extra></extra>'
         });
       }
     }
@@ -235,8 +250,12 @@ window.FogLayerPanel = (function () {
         ? `<b>Cloud by height</b> · ${sw('#84b9f3', '■')}${sw('#2370cd', '■')} cloud  ${sw(C.layer, '━')} top  ${sw(C.base, '╍')} base  ${sw(C.fog, '▬')} fog`
         : `<b>Cloud by height</b> (m, ±100) · ${sw('#dbeafd', '■')}${sw('#84b9f3', '■')}${sw('#2370cd', '■')} 0→100 %  ${sw(C.layer, '━')} top  ${sw(C.base, '╍')} base  ${sw(C.fog, '▬')} fog at ground`),
       caption(dom.sun[1], compact
-        ? `<b>Sun (min/h)</b> · ${sw(C.sunModel, '□')} model, too sunny in fog${hasObs ? `  ${sw(C.sunObs, '●')} meas.` : ''}`
-        : `<b>Sun per hour (min)</b> · ${sw(C.sunModel, '□')} model, often too sunny in fog${hasObs ? `  ${sw(C.sunObs, '●')} measured` : ''}`),
+        ? (sunPct
+          ? `<b>Sun per hour (%)</b> · ${sw(C.sunModel, '■')} chance${hasObs ? `  ${sw(C.sunObs, '●')} measured` : ''}`
+          : `<b>Sun (min/h)</b> · ${sw(C.sunModel, '□')} model, too sunny in fog${hasObs ? `  ${sw(C.sunObs, '●')} meas.` : ''}`)
+        : (sunPct
+          ? `<b>Sun per hour (%)</b> · ${sw(C.sunModel, '■')} chance of ≥ 20 min of sun${hasObs ? `  ${sw(C.sunObs, '●')} measured share of the hour` : ''}`
+          : `<b>Sun per hour (min)</b> · ${sw(C.sunModel, '□')} model, often too sunny in fog${hasObs ? `  ${sw(C.sunObs, '●')} measured` : ''}`)),
       caption(dom.temp[1], compact
         ? `<b>Temp (°C)</b> · ${sw(C.tGround, '━')} ground  ${sw(C.tUpper, '━')} 1500 m${invMax >= 1 ? `  ${sw(C.tUpper, '░')} inversion +${Math.round(invMax)}°` : ''}`
         : `<b>Temperature (°C)</b> · ${sw(C.tGround, '━')} ground  ${sw(C.tUpper, '━')} about 1500 m${invMax >= 1 ? `  ${sw(C.tUpper, '░')} inversion, up to +${Math.round(invMax)} °C` : ''}`),
@@ -285,7 +304,7 @@ window.FogLayerPanel = (function () {
         range: [ground, yTop], showgrid: true, gridcolor: C.grid, tickfont: { size: compact ? 10 : 12 }
       },
       yaxis2: {
-        domain: dom.sun, anchor: 'x', range: [-9, 84], tickvals: [0, 30, 60], zeroline: true, zerolinecolor: '#c2c2c2',
+        domain: dom.sun, anchor: 'x', range: sunPct ? [-15, 140] : [-9, 84], tickvals: sunPct ? [0, 50, 100] : [0, 30, 60], zeroline: true, zerolinecolor: '#c2c2c2',
         showgrid: true, gridcolor: C.grid, tickfont: { size: compact ? 10 : 12 }
       },
       yaxis3: {

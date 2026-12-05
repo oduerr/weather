@@ -251,7 +251,7 @@ function textSprite(txt, size = 26, color = '#fff') {
 const PLACES = [['Konstanz', 9.1758, 47.6603, 1], ['Säntis', 9.3434, 47.2494, 1], ['Chäserrugg', 9.3125, 47.1547, 1], ['Hörnli', 8.9415, 47.3709, 0], ['St. Gallen', 9.3767, 47.4245, 0],
   ['Friedrichshafen', 9.4797, 47.6500, 0], ['Bregenz', 9.7471, 47.5031, 0], ['Pfänder', 9.7845, 47.5086, 0], ['Hoher Kasten', 9.4847, 47.2833, 0], ['Zürich', 8.5417, 47.3769, 0],
   ['Uetliberg', 8.4917, 47.3497, 0], ['Rigi', 8.4850, 47.0567, 0], ['Glärnisch', 8.9983, 46.9983, 0], ['Tödi', 8.9150, 46.8111, 1], ['Hohentwiel', 8.8183, 47.7647, 0], ['Weinfelden', 9.1072, 47.5672, 0],
-  ['Schaffhausen', 8.6350, 47.6970, 0], ['Winterthur', 8.7241, 47.4995, 0], ['Speer', 9.1250, 47.1950, 0], ['Piz Buin', 10.1194, 46.8436, 0], ['Ravensburg', 9.6110, 47.7815, 0]];
+  ['Schaffhausen', 8.6350, 47.6970, 0], ['Winterthur', 8.7241, 47.4995, 0], ['Speer', 9.1250, 47.1950, 0], ['Piz Buin', 10.1194, 46.8436, 0], ['Ravensburg', 9.6110, 47.7815, 0], ['Eggberge', 8.6575, 46.8860, 1], ['Altdorf UR', 8.6440, 46.8805, 0]];
 const labels = PLACES.map(([n, lon, lat, big]) => { const s = textSprite(n, big ? 30 : 24); const [x, z] = toXZ(lon, lat); s.position.set(x, terr(x, z) + 40, z); s.userData.big = big; overlay.add(s); return s; });
 const PINC = { in: '#dfe6ea', under: '#56636c', free: '#ffb547', night: '#2b4a63', none: '#000' };
 const pinTex = {};
@@ -324,7 +324,9 @@ function flyTo(x1, z1, a1, msg) {
 function aboveFog(x, z) { const f = fogHere(x, z), g = terr(x, z); return Math.max(g + 80, f ? f.top + 150 : 0); }
 function home() { P.x = 0; P.z = 0; P.alt = terr(0, 0) + 2.5; P.yaw = 135 * RAD; P.vf = P.vs = P.vy = 0; look = { yaw: 0, pitch: -6 * RAD }; chaseD = 60; auto = null; jet = null; }
 home();
-if (QP.has('lat') && QP.has('lon')) { const [x, z] = toXZ(+QP.get('lon'), +QP.get('lat')), b = fogU.bmin.value, B = fogU.bmax.value; P.x = clamp(x, b.x + 500, B.x - 500); P.z = clamp(z, b.z + 500, B.z - 500); P.alt = terr(P.x, P.z) + 2.5; }
+if (QP.has('lat') && QP.has('lon')) { const [x, z] = toXZ(+QP.get('lon'), +QP.get('lat')), b = fogU.bmin.value, B = fogU.bmax.value; P.x = clamp(x, b.x + 500, B.x - 500); P.z = clamp(z, b.z + 500, B.z - 500); P.alt = terr(P.x, P.z) + 2.5;  if (QP.has('alt')) P.alt = Math.max(P.alt, +QP.get('alt')); if (QP.has('dir')) P.yaw = +QP.get('dir') * RAD; }
+// keep the address bar on the current place, height, heading and hour, so the link can be passed on
+setInterval(() => { const [lon, lat] = toLL(P.x, P.z), q = `?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&alt=${Math.round(P.alt)}&dir=${Math.round(((P.yaw / RAD) % 360 + 360) % 360)}&t=${Math.round(T)}`; if (location.search !== q) history.replaceState(null, '', q); }, 1500);
 const keys = new Set();
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') { if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) || e.target.type !== 'range') { } }
@@ -574,7 +576,7 @@ function nowLine(s) {   // latest 10-minute reading at build time
   const hhmm = `${String(l.getUTCHours()).padStart(2, '0')}:${String(l.getUTCMinutes()).padStart(2, '0')}`;
   const ago = age < 90 ? `vor ${age} min` : age < 48 * 60 ? `vor ${Math.round(age / 60)} h` : 'veraltet';
   const st = n.RH != null && n.RH >= 97 ? ' · in der Wolke' : n.sun10 != null && n.sun10 >= 5 ? ' · Sonne' : '';
-  return `<span style="color:var(--sun)">Letzte Messung ${hhmm} MEZ</span> <span class="num" style="color:var(--dim)">(${ago})</span><br><span class="num" style="white-space:normal">T ${fmt(n.T, 1)} °C · Feuchte ${fmt(n.RH)} %${n.sun10 != null ? ` · Sonne ${fmt(n.sun10)} von 10 min` : ''}${n.sun60 != null ? `, ${fmt(n.sun60)} min in der letzten Stunde` : ''}${st}</span>`;
+  return `<span style="color:var(--sun)">Letzte Messung ${hhmm} MEZ</span> <span class="num" style="color:var(--dim)">(${ago}${n.live ? ', live: ' + esc(n.live) : ', Stand der Aufbereitung'})</span><br><span class="num" style="white-space:normal">T ${fmt(n.T, 1)} °C · Feuchte ${fmt(n.RH)} %${n.sun10 != null ? ` · Sonne ${fmt(n.sun10)} von 10 min` : ''}${n.sun60 != null ? `, ${fmt(n.sun60)} min in der letzten Stunde` : ''}${st}</span>`;
 }
 function hover() {
   const tip = $('tip'); if (!hoverXY || ptrs.size) { tip.style.display = 'none'; return; }
@@ -627,6 +629,12 @@ addEventListener('resize', resize); resize();
 await syncTex(); await tProf(Math.floor(T));
 $('load').style.display = 'none';
 H.forEach((h, k) => { if (!qcBlob[k]) fetch(D + `qc_${hh(k)}.png`).then(r => r.blob()).then(b => qcBlob[k] = b).catch(() => { }); });
+// live station values (web server only, config live:true; code in live.js)
+const CFG = await fetch(D + 'config.json').then(r => r.ok ? r.json() : {}).catch(() => ({}));
+if (CFG.live) {
+  const liveRun = async () => { try { const m = await import('./live.js'); if (await m.liveUpdate(ST, REF, H)) { dirty.st = dirty.tl = true; if (!$('srcBody').dataset.live) { $('srcBody').dataset.live = 1; $('srcBody').insertAdjacentHTML('beforeend', `<p><b>Live:</b> Die Seite holt die neuesten Stationswerte beim Öffnen und alle 10 Minuten selbst: ${m.liveNote}. Klappt der Abruf nicht, gilt der Stand der Aufbereitung.</p>`); } } } catch (e) { } };
+  liveRun(); setInterval(liveRun, 10 * 60e3);
+}
 let last = performance.now(), acc = 0, lastHour = -1, lastPos = '', qT = 0, qN = 0, qSum = 0;
 function frame(now) {
   const dt = Math.min(.1, (now - last) / 1000); last = now;

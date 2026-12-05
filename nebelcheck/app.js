@@ -198,6 +198,7 @@ function zoomAt(f, mx, my) { const ux = unx(mx), uy = uny(my); view.s = clamp(vi
 $('zin').onclick = () => zoomAt(1.6, CW / 2, CH / 2); $('zout').onclick = () => zoomAt(1 / 1.6, CW / 2, CH / 2);
 $('zhome').onclick = () => { home(); draw(); };
 if (CFG.flug) { $('zflug').hidden = false; $('zflug').onclick = () => flug(view.cy, view.cx / KX + LON0); }
+$('flugNew').onclick = () => { let u = $('flugbox').querySelector('iframe').src; try { u = $('flugbox').querySelector('iframe').contentWindow.location.href; } catch (e) { } open(u.replace('/index.html?', '/?'), '_blank', 'noopener'); };
 $('flugX').onclick = () => { const o = $('flugbox'); o.style.display = 'none'; o.querySelector('iframe').src = 'about:blank'; };
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('flugbox').style.display === 'flex') $('flugX').click(); });
 function home() { view.cx = X(9.3); view.cy = 47.55; view.s = Math.min(CW / (1.25 * KX), CH / .75); }
@@ -255,7 +256,7 @@ async function camInto(el, c, k, w) {
   el.style.backgroundPosition = `${-col * SHEET.tw * sc}px ${-row * SHEET.th * sc}px`; el.style.height = SHEET.th * sc + 'px';
 }
 function flug(lat, lon) {   // open the 3D page in an overlay at this place and hour
-  const o = $('flugbox'); o.querySelector('iframe').src = `flug/index.html?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&t=${H[K]}`; o.style.display = 'flex';
+  const o = $('flugbox'); o.querySelector('iframe').src = `heli/index.html?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&t=${H[K]}`; o.style.display = 'flex';
 }
 function click(e) { const r = cv.getBoundingClientRect(), h = nearest(e.clientX - r.left, e.clientY - r.top); select(h ? h[4] : null); }
 // ---------- panel ----------
@@ -374,46 +375,13 @@ $('srcBody').innerHTML = `<p><b>Vorhersage:</b> ICON-CH1-EPS, Kontrolllauf, Mete
 <p><b>Webcams:</b> ${REMOTE ? 'Die Bilder liegen nicht auf diesem Server: Sie werden erst beim Darüberfahren oder Anklicken direkt vom Server des Betreibers geladen. ' : ''}${CAMS.length} Kameras (${['roundshot', 'panomax', 'foto-webcam.eu'].map(s => CAMS.filter(c => c.src === s).length + ' ' + s).join(', ')}), ${nimg} Stundenbilder: <a href="https://www.roundshot.com/" target="_blank" rel="noopener">roundshot</a>, <a href="https://www.panomax.com/" target="_blank" rel="noopener">panomax</a>, <a href="https://www.foto-webcam.eu/" target="_blank" rel="noopener">foto-webcam.eu</a>. Bild zur vollen Stunde MEZ oder die nächste Aufnahme bis 25 Minuten daneben. Modell auf Kamerahöhe aus der nächsten Modellsäule.</p>
 <p><b>Karte:</b> Relief aus Terrain Tiles (AWS Open Data, Mapzen), Orte und Gipfel © OpenStreetMap-Mitwirkende (ODbL).</p>
 <p style="color:var(--dim)">Gebaut ${esc(LV.built)}. Zeiten in MEZ.</p>`;
-// ---------- live station values (web server only, CFG.live) ----------
-// Swiss stations: MeteoSchweiz 10-minute file (CORS allowed), also refills the hourly values the same way prep_web.py does.
-// German stations: Bright Sky current_weather (DWD SYNOP, CORS allowed), latest reading only.
-let liveAt = null;
-async function pool(items, n, fn) { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const it = items[i++]; try { await fn(it); } catch (e) { /* keep build-time value */ } } })); }
-const num = v => v === '' || v == null || isNaN(+v) ? null : +v;
-async function liveSMN(s) {
-  const a = s.id.toLowerCase(), r = await fetch(`https://data.geo.admin.ch/ch.meteoschweiz.ogd-smn/${a}/ogd-smn_${a}_t_now.csv`, { cache: 'no-cache' });
-  if (!r.ok) return;
-  const L = (await r.text()).trim().split(/\r?\n/), hd = L[0].split(';'), ix = c => hd.indexOf(c);
-  const iT = ix('tre200s0'), iR = ix('ure200s0'), iS = ix('sre000z0'), iG = ix('gre000z0'), it = ix('reference_timestamp');
-  const rows = L.slice(1).map(l => { const f = l.split(';'), m = /(\d+)\.(\d+)\.(\d+) (\d+):(\d+)/.exec(f[it]); if (!m) return null;
-    const g = i => i < 0 ? null : num(f[i]); return { t: Date.UTC(+m[3], m[2] - 1, +m[1], +m[4], +m[5]), T: g(iT), RH: g(iR), sun: g(iS), glob: g(iG) }; }).filter(Boolean).sort((p, q) => p.t - q.t);
-  const ok = rows.filter(x => x.T != null || x.RH != null); if (!ok.length) return;
-  const last = ok[ok.length - 1];
-  if (!s.now || last.t > new Date(s.now.t).getTime()) {
-    const w1 = rows.filter(x => x.t > last.t - 3600e3 && x.sun != null);
-    s.now = { t: new Date(last.t).toISOString(), T: last.T, RH: last.RH, sun10: last.sun, sun60: w1.length >= 4 ? w1.reduce((p, x) => p + x.sun, 0) : null, live: 'MeteoSchweiz' };
-  }
-  const mean = a => a.length ? a.reduce((p, x) => p + x, 0) / a.length : null;
-  H.forEach((h, k) => {   // hour k = window (t-1h, t]; only hours that are complete or running
-    const tt = REF.getTime() + h * 3600e3; if (tt - 3600e3 >= Date.now()) return;
-    const w = rows.filter(x => x.t > tt - 3600e3 && x.t <= tt); if (!w.length) return;
-    const sv = w.filter(x => x.sun != null).map(x => x.sun);
-    s.obs[k] = { T: w[w.length - 1].T, RH: mean(w.filter(x => x.RH != null).map(x => x.RH)), sun: sv.length >= 4 ? sv.reduce((p, x) => p + x, 0) : null, glob: mean(w.filter(x => x.glob != null).map(x => x.glob)) };
-  });
-}
-async function liveDWD(s) {
-  const id = s.id.replace(/^DWD/, ''), r = await fetch(`https://api.brightsky.dev/current_weather?dwd_station_id=${id}`, { cache: 'no-cache' });
-  if (!r.ok) return;
-  const j = await r.json(), w = j.weather, src = (j.sources || []).find(q => q.id === w.source_id);
-  if (!w || !src || src.dwd_station_id !== id) return;   // Bright Sky may fall back to a neighbour station: ignore that
-  const t = new Date(w.timestamp).getTime(); if (s.now && t <= new Date(s.now.t).getTime()) return;
-  s.now = { t: new Date(t).toISOString(), T: w.temperature, RH: w.relative_humidity, sun10: null, sun60: w.sunshine_60 ?? null, live: 'DWD über Bright Sky' };
-}
+// ---------- live station values (web server only, CFG.live; code in live.js) ----------
+let liveMod = null;
 async function live() {
-  await pool(ST, 8, s => s.src === 'DWD' ? liveDWD(s) : liveSMN(s));
-  liveAt = new Date();
+  liveMod = liveMod || await import('./live.js');
+  await liveMod.liveUpdate(ST, REF, H);
   H.forEach((h, k) => STATS[k] = stats(k));
-  const last = Math.max(...ST.map(s => s.now ? new Date(s.now.t).getTime() : 0));
+  const last = Math.max(0, ...ST.map(s => s.now ? new Date(s.now.t).getTime() : 0)); if (!last) return;
   const l = new Date(last + 3600e3), two = v => String(v).padStart(2, '0');
   $('run').textContent = $('run').textContent.replace(/Messungen .*$/, `Messungen live, neueste ${two(l.getUTCHours())}:${two(l.getUTCMinutes())} MEZ`);
   draw(); drawTB(); if (sel) renderDetail(); else renderOverview();

@@ -122,13 +122,19 @@ This file captures project knowledge and guardrails so agents can make safe, hig
   - `render()` is async with a render token and re-checks `#panelSelect` before drawing.
 
 - `js/sunRunsPanel.js` → Sun by run panel (`window.SunRunsPanel`, panel id `sun_runs`, key `s`)
-  - Today's sunshine hour by hour (local time, daylight hours only), one row per run of
+  - Yesterday / today / tomorrow (buttons, `?day=-1|0|1`; `syncUrl()` re-adds the parameter
+    because `updateUrlWithAppState()` rebuilds the URL without it). The day's sunshine hour by
+    hour (local time, daylight hours only), one row per run of
     ICON-CH1 / ICON-CH2 / ICON-D2 / ICON-EU, newest run on top; near Konstanz a measured row
     (BrightSky, DWD 02712) on top and each model's hit rate after its name. Pure DOM, no Plotly.
   - Runs come from the Open-Meteo **single-runs API** (`run=` UTC init time; `start_date` is not
     allowed there). Unpublished or half-published runs answer with an error or nulls, so
     `findRuns()` walks back from the current cycle in steps of the model's run interval until
-    four runs cover every column. Only complete answers are cached (6 h; a run never changes).
+    four runs cover every column; a run must start before the first column ends. For tomorrow,
+    runs that reach only part of the day are shown too (hatched beyond their range, from
+    `reachH`: CH1 33 h, CH2 120 h, D2 48 h, EU 120 h at 00/06/12/18 UTC and 30 h otherwise).
+    A gap *inside* a run's range means it is still being published: skipped, not cached.
+    Usable answers are cached for 6 h (a published run never changes).
   - BrightSky mixes MOSMIX forecasts for the same station into `/weather`: rows whose source has
     `observation_type: 'forecast'` are dropped, so future hours stay hatched.
   - Grid, range and hit rates are constants in `MODELS` (hit rates: 154 winter days since

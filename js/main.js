@@ -11,7 +11,7 @@ let measured_water_temp = null;
 // import { PANELS, PANEL_CONFIG, WEATHER_MODELS, LOCATIONS, DEFAULT_SETTINGS } from './config/appConfig.js';
 
 // For now, we'll define the configuration inline to maintain file:// compatibility
-const PANELS = ['temperature', 'overview', 'uv_wind', 'actuals', 'compare', 'hourly', 'fog', 'fog_layer'];
+const PANELS = ['temperature', 'overview', 'uv_wind', 'actuals', 'compare', 'hourly', 'fog', 'fog_layer', 'sun_runs'];
 const PANEL_CONFIG = {
   hourly: {
     enabled: true,
@@ -73,6 +73,14 @@ const PANEL_CONFIG = {
     enabled: true,
     title: 'Fog layer',
     description: 'Fog / high-fog layer on a time axis: cloud by height, sunshine, inversion',
+    defaultView: '2d',
+    showEnsemble: false,
+    showCurrent: false
+  },
+  sun_runs: {
+    enabled: true,
+    title: 'Sun by run',
+    description: "Today's sunshine per hour, one row per ICON model run, measured on top",
     defaultView: '2d',
     showEnsemble: false,
     showCurrent: false
@@ -360,7 +368,7 @@ if (urlParams.model && models.find(m => m.id === urlParams.model)) {
 // Set panel from URL or default
 const panelSelect = document.getElementById('panelSelect');
 if (urlParams.panel && panelSelect) {
-  const validPanels = ['temperature', 'overview', 'uv_wind', 'actuals', 'compare', 'hourly', 'fog', 'fog_layer'];
+  const validPanels = ['temperature', 'overview', 'uv_wind', 'actuals', 'compare', 'hourly', 'fog', 'fog_layer', 'sun_runs'];
   if (validPanels.includes(urlParams.panel)) {
     panelSelect.value = urlParams.panel;
   }
@@ -1152,8 +1160,8 @@ document.addEventListener('DOMContentLoaded', function() {
     if (event.key === '5') { event.preventDefault(); document.getElementById('view5d')?.click(); }
     if (event.key === 'a') { event.preventDefault(); document.getElementById('viewAll')?.click(); }
 
-    // 4. Panel shortcuts: t, u, c, o, f, r
-    const panelKeys = { t: 'temperature', u: 'uv_wind', w: 'uv_wind', c: 'compare', o: 'overview', f: 'fog', l: 'fog_layer' };
+    // 4. Panel shortcuts: t, u, w, c, o, f, l, s
+    const panelKeys = { t: 'temperature', u: 'uv_wind', w: 'uv_wind', c: 'compare', o: 'overview', f: 'fog', l: 'fog_layer', s: 'sun_runs' };
     if (panelKeys[event.key]) {
       event.preventDefault();
       const sel = document.getElementById('panelSelect');

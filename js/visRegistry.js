@@ -315,6 +315,19 @@ window.VisRegistry = {
       .catch(err => console.error('FogLayerPanel render error:', err));
   },
 
+  /**
+   * Sun by run panel visualizer (async)
+   * Today's sunshine per hour, one row per ICON model run; fetches its own data.
+   */
+  sun_runs: function(data, location, model, config = {}) {
+    if (!window.SunRunsPanel || !window.SunRunsPanel.render) {
+      console.error('SunRunsPanel module not available');
+      return;
+    }
+    window.SunRunsPanel.render(data, location, model, config)
+      .catch(err => console.error('SunRunsPanel render error:', err));
+  },
+
   compare: function(data, location, model, config = {}) {
     if (!window.ComparePanel || !window.ComparePanel.render) {
       console.error('ComparePanel module not available');

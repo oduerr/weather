@@ -15,6 +15,12 @@ What is fitted, per lead (0 = today, 1 = tomorrow, 2 = day after):
 Inputs: daily sunshine hours and brightness from ICON-D2, ICON-EU, ECMWF IFS
 and ARPEGE (Open-Meteo previous-runs archive, lead-specific), plus what the
 DWD station Konstanz (02712) measured the day before.
+P(sunshine >= 1 h) has a second coefficient set ("1dp") with one more input: the
+sea-level pressure difference Payerne minus Strasbourg (ICON-EU, mean of 06-15 UTC,
+hPa). That is the predictor of Courvoisier's fog-top rule: negative means Bise
+(fog lifted and held under the inversion), strongly positive means south-westerly
+flow (mixed air, broken cloud). It lowers the cross-validated Brier score of
+P(>= 1 h) by about 15 %; it does not help P(>= 3 h) and is not used there.
 Target: DWD station Konstanz, winter days (Nov-Feb).
 
 All weights are constrained to be >= 0: the models are strongly correlated, and an
@@ -34,6 +40,8 @@ MODELS = ["icon_d2", "icon_eu", "ecmwf_ifs025", "meteofrance_arpege_europe"]
 MODELS_BY_LEAD = {0: MODELS, 1: MODELS, 2: MODELS[1:]}   # ICON-D2 only reaches 48 h
 WINTER = [11, 12, 1, 2]
 PERIODS = [("2024-01-15", "2024-03-01"), ("2024-10-25", "2025-03-01"), ("2025-10-25", "2026-03-01"), ("2026-10-25", None)]
+PAYERNE, STRASBOURG = (46.811, 6.943), (48.549, 7.640)   # SMN Payerne, Strasbourg-Entzheim
+DP_MODEL, DP_HOURS = "icon_eu", (6, 15)                  # daytime mean, UTC, both ends included
 CDC = "https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate"
 
 
@@ -142,6 +150,37 @@ def forecasts():
     return pd.DataFrame(out)
 
 
+def pressure_gradient():
+    """Daily mean (06-15 UTC) sea-level pressure difference Payerne - Strasbourg in hPa,
+    per lead, from the previous-runs archive: columns dp_0, dp_1, dp_2."""
+    hv = ",".join("pressure_msl" + s for s in ("", "_previous_day1", "_previous_day2"))
+    frames = []
+    for a, b in PERIODS:
+        b = b or dt.date.today().isoformat()
+        for k in range(4):
+            try:
+                r = requests.get("https://previous-runs-api.open-meteo.com/v1/forecast", timeout=120, params=dict(
+                    latitude=f"{PAYERNE[0]},{STRASBOURG[0]}", longitude=f"{PAYERNE[1]},{STRASBOURG[1]}", hourly=hv,
+                    models=DP_MODEL, start_date=a, end_date=b, timezone="UTC"))
+                if r.status_code == 200:
+                    break
+            except requests.RequestException:
+                pass
+            time.sleep(3)
+        else:
+            raise RuntimeError(f"previous-runs pressure request failed for {a}..{b}")
+        pay, stra = [pd.DataFrame(j["hourly"]).assign(time=lambda d: pd.to_datetime(d.time)).set_index("time") for j in r.json()]
+        frames.append(pay - stra)
+    d = pd.concat(frames)
+    d = d[(d.index.hour >= DP_HOURS[0]) & (d.index.hour <= DP_HOURS[1])]
+    n_hours = DP_HOURS[1] - DP_HOURS[0] + 1
+    out = {}
+    for lead, suf in enumerate(("", "_previous_day1", "_previous_day2")):
+        col = d["pressure_msl" + suf]
+        out[f"dp_{lead}"] = col.resample("D").mean().where(col.resample("D").count() == n_hours)
+    return pd.DataFrame(out)
+
+
 # ---- non-negative fits (plain coefficients the browser can apply) ----
 def fit_logistic(X, y, l2=1.0, nonneg=True):
     """Logistic regression with a small ridge penalty and, by default, coefficients >= 0.
@@ -185,7 +224,7 @@ def cross_validate(fit, predict, X, y, folds=5, seed=0):
 
 def main():
     sun, rad, sun_hourly = observations()
-    F = forecasts()
+    F = forecasts().join(pressure_gradient())
     cs = pd.Series({d: clear_sky_day(d) for d in F.index})
     # scale the clear-sky reference so that sunny winter days come out near 100 %
     k_raw = (rad / cs).dropna()
@@ -202,6 +241,7 @@ def main():
     model = dict(
         version=2, hourMinSun=20, hourMinElevDeg=5, fitted=dt.date.today().isoformat(), station="DWD Konstanz (02712)", lat=LAT, lon=LON,
         clearSkyScale=round(scale, 4), models=MODELS, leads={},
+        pressureGradient=dict(model=DP_MODEL, payerne=list(PAYERNE), strasbourg=list(STRASBOURG), hoursUtc=list(DP_HOURS)),
         trainedFrom=str(F.index.min().date()), trainedTo=str(F.dropna(subset=["obs_sun"]).index.max().date()))
     for lead, mm in MODELS_BY_LEAD.items():
         sun_cols = [f"{m}_sun_{lead}" for m in mm] + ["obs_sun_y"]
@@ -217,6 +257,14 @@ def main():
             brier, clim = float(((cv - y) ** 2).mean()), float(y.mean() * (1 - y.mean()))
             entry["prob"][str(thr)] = dict(coef=rnd(coef), intercept=round(float(b0), 5), cvBrier=round(brier, 4), climBrier=round(clim, 4))
             print(f"lead {lead} P(sun>={thr}h): n={len(X)} CV Brier {brier:.3f} (climatology {clim:.3f})  coef {rnd(coef)}")
+        # P(>= 1 h) with the pressure gradient as one more input (used when the browser has it)
+        XD = F[sun_cols + [f"dp_{lead}", "obs_sun"]].dropna(); yd = (XD.pop("obs_sun") >= 1).astype(float)
+        cv = cross_validate(fit_logistic, lambda p, A: 1 / (1 + np.exp(-(A @ p[0] + p[1]))), XD, yd)
+        cv0 = cross_validate(fit_logistic, lambda p, A: 1 / (1 + np.exp(-(A @ p[0] + p[1]))), XD.iloc[:, :-1], yd)
+        coef, b0 = fit_logistic(XD, yd)
+        brier, clim = float(((cv - yd) ** 2).mean()), float(yd.mean() * (1 - yd.mean()))
+        entry["prob"]["1dp"] = dict(coef=rnd(coef), intercept=round(float(b0), 5), cvBrier=round(brier, 4), climBrier=round(clim, 4), n=int(len(XD)))
+        print(f"lead {lead} P(sun>=1h) + pressure gradient: n={len(XD)} CV Brier {brier:.3f} (same days without it {float(((cv0 - yd) ** 2).mean()):.3f})  coef {rnd(coef)}")
         for name, XX, yy, key in (("sun hours", X, ys, "sunQ"), ("brightness", K, yk, "brightQ")):
             for q in (0.1, 0.5, 0.9):
                 coef, b0 = fit_quantile(XX, yy, q)
@@ -229,7 +277,11 @@ def main():
             print(f"lead {lead} {name}: CV MAE of median {entry[key]['cvMAE']:.3f}, 10-90 % band covers {entry[key]['cvCoverage']:.0%}  median coef {entry[key]['0.5']['coef']}")
         # hourly: P(>= 20 min sun in the hour) from the two daily probabilities and the time of day
         logit = lambda q: np.log(np.clip(q, 1e-3, 1 - 1e-3) / (1 - np.clip(q, 1e-3, 1 - 1e-3)))
-        pd1, pd3 = [1 / (1 + np.exp(-(X.values.astype(float) @ np.array(entry["prob"][t]["coef"], float) + entry["prob"][t]["intercept"]))) for t in ("1", "3")]
+        prob = lambda t, A: 1 / (1 + np.exp(-(A @ np.array(entry["prob"][t]["coef"], float) + entry["prob"][t]["intercept"])))
+        pd1, pd3 = [prob(t, X.values.astype(float)) for t in ("1", "3")]
+        dpv = F[f"dp_{lead}"].reindex(X.index)
+        has = dpv.notna().values          # the browser uses "1dp" whenever it has the pressure gradient
+        pd1[has] = prob("1dp", np.column_stack([X.values.astype(float), dpv.values])[has])
         rows, yh = [], []
         for day, a, b in zip(X.index, logit(pd1), logit(pd3)):
             for hour_end in range(5, 20):

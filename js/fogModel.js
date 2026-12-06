@@ -4,7 +4,7 @@ window.FogModel = {
  "version": 2,
  "hourMinSun": 20,
  "hourMinElevDeg": 5,
- "fitted": "2026-12-04",
+ "fitted": "2026-12-06",
  "station": "DWD Konstanz (02712)",
  "lat": 47.668,
  "lon": 9.178,
@@ -23,31 +23,45 @@ window.FogModel = {
     "ecmwf_ifs025",
     "meteofrance_arpege_europe"
    ],
-   "n": 273,
+   "n": 275,
    "prob": {
     "1": {
      "coef": [
-      0.78845,
-      0.15636,
+      0.78974,
+      0.15711,
       0.0,
       0.0,
-      0.07277
+      0.07341
      ],
-     "intercept": -3.78861,
-     "cvBrier": 0.1006,
-     "climBrier": 0.2419
+     "intercept": -3.79952,
+     "cvBrier": 0.0992,
+     "climBrier": 0.2414
     },
     "3": {
      "coef": [
-      0.91261,
-      0.10072,
-      0.2624,
+      0.9131,
+      0.10085,
+      0.26238,
       0.0,
-      0.03491
+      0.03497
      ],
-     "intercept": -7.43808,
-     "cvBrier": 0.0809,
-     "climBrier": 0.1924
+     "intercept": -7.4417,
+     "cvBrier": 0.078,
+     "climBrier": 0.1915
+    },
+    "1dp": {
+     "coef": [
+      0.87792,
+      0.24463,
+      0.0238,
+      0.0,
+      0.03311,
+      0.58829
+     ],
+     "intercept": -5.15898,
+     "cvBrier": 0.0829,
+     "climBrier": 0.2414,
+     "n": 275
     }
    },
    "sunQ": {
@@ -81,29 +95,29 @@ window.FogModel = {
      ],
      "intercept": -0.0
     },
-    "cvMAE": 1.0313,
-    "cvCoverage": 0.85
+    "cvMAE": 1.0147,
+    "cvCoverage": 0.865
    },
    "brightQ": {
     "0.1": {
      "coef": [
-      0.80024,
-      0.19922,
+      0.80178,
+      0.19788,
       0.0,
       0.0,
-      0.13466
+      0.13419
      ],
-     "intercept": -0.24716
+     "intercept": -0.24707
     },
     "0.5": {
      "coef": [
-      0.92276,
-      0.24622,
+      0.93993,
+      0.2434,
       0.0,
       0.0,
-      0.13532
+      0.13969
      ],
-     "intercept": -0.17847
+     "intercept": -0.19407
     },
     "0.9": {
      "coef": [
@@ -115,8 +129,8 @@ window.FogModel = {
      ],
      "intercept": -0.02473
     },
-    "cvMAE": 0.1069,
-    "cvCoverage": 0.777
+    "cvMAE": 0.1055,
+    "cvCoverage": 0.778
    },
    "hourly": {
     "features": [
@@ -127,15 +141,15 @@ window.FogModel = {
      "(hours from solar noon)^2"
     ],
     "coef": [
-     0.69231,
-     0.06012,
-     -1.81724,
-     0.23368,
-     -0.11048
+     0.28264,
+     0.35007,
+     -1.84248,
+     0.23349,
+     -0.11127
     ],
-    "intercept": -0.28691,
-    "n": 2118,
-    "baseRate": 0.25
+    "intercept": 0.31586,
+    "n": 2132,
+    "baseRate": 0.248
    }
   },
   "1": {
@@ -145,37 +159,51 @@ window.FogModel = {
     "ecmwf_ifs025",
     "meteofrance_arpege_europe"
    ],
-   "n": 273,
+   "n": 275,
    "prob": {
     "1": {
      "coef": [
-      0.27701,
-      0.29571,
+      0.27808,
+      0.29918,
       0.0,
-      0.00498,
-      0.1561
+      0.00157,
+      0.15764
      ],
-     "intercept": -2.99664,
-     "cvBrier": 0.1494,
-     "climBrier": 0.2419
+     "intercept": -3.00335,
+     "cvBrier": 0.1493,
+     "climBrier": 0.2414
     },
     "3": {
      "coef": [
-      0.31666,
-      0.41766,
-      0.08424,
+      0.31713,
+      0.41898,
+      0.08365,
       0.0,
-      0.12418
+      0.12451
      ],
-     "intercept": -5.45979,
-     "cvBrier": 0.1161,
-     "climBrier": 0.1924
+     "intercept": -5.4678,
+     "cvBrier": 0.1196,
+     "climBrier": 0.1915
+    },
+    "1dp": {
+     "coef": [
+      0.35452,
+      0.37874,
+      0.0,
+      0.11337,
+      0.12281,
+      0.63713
+     ],
+     "intercept": -4.83378,
+     "cvBrier": 0.1261,
+     "climBrier": 0.2414,
+     "n": 275
     }
    },
    "sunQ": {
     "0.1": {
      "coef": [
-      -0.0,
+      0.0,
       -0.0,
       0.0,
       -0.0,
@@ -203,8 +231,8 @@ window.FogModel = {
      ],
      "intercept": 0.18097
     },
-    "cvMAE": 1.3525,
-    "cvCoverage": 0.883
+    "cvMAE": 1.3522,
+    "cvCoverage": 0.891
    },
    "brightQ": {
     "0.1": {
@@ -219,26 +247,26 @@ window.FogModel = {
     },
     "0.5": {
      "coef": [
-      0.33074,
-      0.56007,
+      0.3156,
+      0.56143,
       0.0,
       0.0,
-      0.18153
+      0.18928
      ],
-     "intercept": -0.09793
+     "intercept": -0.09408
     },
     "0.9": {
      "coef": [
-      0.3956,
-      0.40964,
-      0.06443,
-      0.15784,
-      0.10083
+      0.43919,
+      0.47808,
+      0.0,
+      0.1205,
+      0.09459
      ],
-     "intercept": 0.07956
+     "intercept": 0.08695
     },
-    "cvMAE": 0.1447,
-    "cvCoverage": 0.769
+    "cvMAE": 0.1417,
+    "cvCoverage": 0.793
    },
    "hourly": {
     "features": [
@@ -249,15 +277,15 @@ window.FogModel = {
      "(hours from solar noon)^2"
     ],
     "coef": [
-     0.43958,
-     0.32807,
-     -1.1574,
-     0.18751,
-     -0.08094
+     0.35425,
+     0.3451,
+     -1.13965,
+     0.19207,
+     -0.08289
     ],
-    "intercept": 0.03686,
-    "n": 2118,
-    "baseRate": 0.25
+    "intercept": 0.03847,
+    "n": 2132,
+    "baseRate": 0.248
    }
   },
   "2": {
@@ -266,29 +294,42 @@ window.FogModel = {
     "ecmwf_ifs025",
     "meteofrance_arpege_europe"
    ],
-   "n": 273,
+   "n": 275,
    "prob": {
     "1": {
      "coef": [
-      0.35069,
+      0.35688,
       0.0,
-      0.11628,
-      0.19765
+      0.11074,
+      0.20041
      ],
-     "intercept": -2.76929,
-     "cvBrier": 0.1817,
-     "climBrier": 0.2419
+     "intercept": -2.77484,
+     "cvBrier": 0.1764,
+     "climBrier": 0.2414
     },
     "3": {
      "coef": [
-      0.31805,
-      0.10464,
-      0.21641,
-      0.1531
+      0.32327,
+      0.10379,
+      0.21292,
+      0.1549
      ],
-     "intercept": -4.74126,
-     "cvBrier": 0.1462,
-     "climBrier": 0.1924
+     "intercept": -4.74863,
+     "cvBrier": 0.1476,
+     "climBrier": 0.1915
+    },
+    "1dp": {
+     "coef": [
+      0.43687,
+      0.02628,
+      0.1933,
+      0.19427,
+      0.51143
+     ],
+     "intercept": -4.10445,
+     "cvBrier": 0.1501,
+     "climBrier": 0.2414,
+     "n": 275
     }
    },
    "sunQ": {
@@ -312,15 +353,15 @@ window.FogModel = {
     },
     "0.9": {
      "coef": [
-      0.54343,
+      0.57299,
       0.0,
-      0.30819,
-      0.20282
+      0.26893,
+      0.1985
      ],
-     "intercept": 0.29007
+     "intercept": 0.37803
     },
-    "cvMAE": 1.5264,
-    "cvCoverage": 0.897
+    "cvMAE": 1.5012,
+    "cvCoverage": 0.898
    },
    "brightQ": {
     "0.1": {
@@ -343,15 +384,15 @@ window.FogModel = {
     },
     "0.9": {
      "coef": [
-      0.55541,
-      0.06734,
-      0.34187,
-      0.16905
+      0.57391,
+      0.02715,
+      0.33533,
+      0.19213
      ],
-     "intercept": 0.09815
+     "intercept": 0.10252
     },
-    "cvMAE": 0.165,
-    "cvCoverage": 0.78
+    "cvMAE": 0.1641,
+    "cvCoverage": 0.793
    },
    "hourly": {
     "features": [
@@ -362,18 +403,33 @@ window.FogModel = {
      "(hours from solar noon)^2"
     ],
     "coef": [
-     0.61578,
-     0.21601,
-     -0.963,
-     0.17415,
-     -0.07095
+     0.39242,
+     0.34932,
+     -0.88906,
+     0.17795,
+     -0.07129
     ],
-    "intercept": -0.16536,
-    "n": 2118,
-    "baseRate": 0.25
+    "intercept": -0.07675,
+    "n": 2132,
+    "baseRate": 0.248
    }
   }
  },
+ "pressureGradient": {
+  "model": "icon_eu",
+  "payerne": [
+   46.811,
+   6.943
+  ],
+  "strasbourg": [
+   48.549,
+   7.64
+  ],
+  "hoursUtc": [
+   6,
+   15
+  ]
+ },
  "trainedFrom": "2024-01-15",
- "trainedTo": "2026-12-03"
+ "trainedTo": "2026-12-05"
 };

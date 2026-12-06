@@ -100,7 +100,8 @@ This file captures project knowledge and guardrails so agents can make safe, hig
     pressure levels for the selected location. Cached 30 min via `WeatherStorage` (`fog:*` keys).
   - `fogModel.js` is **generated** by `fit_fog_model.py` (logistic + linear-quantile coefficients
     per lead, all ≥ 0; `prob['1dp']` is P(≥ 1 h) with the Payerne − Strasbourg pressure difference
-    as last input, used whenever the panel has it, else `prob['1']`). Do not edit it by hand; rerun the script to refit. The clear-sky formula
+    as last input, used whenever the panel has it, else `prob['1']`). With `sunMedianFollowsP1` the panel overrides the median of the hours of sun after the
+    regression: 0 h when P(≥ 1 h) < 0.5, else at least 1 h; the 10/90 % values are kept on either side of it. Do not edit it by hand; rerun the script to refit. The clear-sky formula
     exists twice (`clear_sky_day` in the script, `clearSkyDay` in the panel) and must stay identical.
   - Cards and track record only render within `NEAR_KM` (15 km) of the station; the cloud
     section renders for any location.

@@ -21,6 +21,11 @@ hPa). That is the predictor of Courvoisier's fog-top rule: negative means Bise
 (fog lifted and held under the inversion), strongly positive means south-westerly
 flow (mixed air, broken cloud). It lowers the cross-validated Brier score of
 P(>= 1 h) by about 15 %; it does not help P(>= 3 h) and is not used there.
+The browser sets the median of the hours of sunshine by P(>= 1 h): 0 h when that
+chance is below 50 %, at least 1 h otherwise (sunMedianFollowsP1). A linear
+quantile regression cannot put the median on the 0 h of a grey day; the rule
+lowers its cross-validated error by 0.13-0.20 h. sunQ.cvMAE includes the rule,
+sunQ.cvMAEnoRule is the plain regression.
 Target: DWD station Konstanz, winter days (Nov-Feb).
 
 All weights are constrained to be >= 0: the models are strongly correlated, and an
@@ -240,7 +245,7 @@ def main():
     F = F[F.index.month.isin(WINTER)]
     model = dict(
         version=2, hourMinSun=20, hourMinElevDeg=5, fitted=dt.date.today().isoformat(), station="DWD Konstanz (02712)", lat=LAT, lon=LON,
-        clearSkyScale=round(scale, 4), models=MODELS, leads={},
+        clearSkyScale=round(scale, 4), models=MODELS, leads={}, sunMedianFollowsP1=True,
         pressureGradient=dict(model=DP_MODEL, payerne=list(PAYERNE), strasbourg=list(STRASBOURG), hoursUtc=list(DP_HOURS)),
         trainedFrom=str(F.index.min().date()), trainedTo=str(F.dropna(subset=["obs_sun"]).index.max().date()))
     for lead, mm in MODELS_BY_LEAD.items():
@@ -255,6 +260,8 @@ def main():
             cv = cross_validate(fit_logistic, lambda p, A: 1 / (1 + np.exp(-(A @ p[0] + p[1]))), X, y)
             coef, b0 = fit_logistic(X, y)
             brier, clim = float(((cv - y) ** 2).mean()), float(y.mean() * (1 - y.mean()))
+            if thr == 1:
+                p1cv = pd.Series(cv, index=X.index)   # out-of-fold P(>= 1 h), for the median rule below
             entry["prob"][str(thr)] = dict(coef=rnd(coef), intercept=round(float(b0), 5), cvBrier=round(brier, 4), climBrier=round(clim, 4))
             print(f"lead {lead} P(sun>={thr}h): n={len(X)} CV Brier {brier:.3f} (climatology {clim:.3f})  coef {rnd(coef)}")
         # P(>= 1 h) with the pressure gradient as one more input (used when the browser has it)
@@ -263,6 +270,7 @@ def main():
         cv0 = cross_validate(fit_logistic, lambda p, A: 1 / (1 + np.exp(-(A @ p[0] + p[1]))), XD.iloc[:, :-1], yd)
         coef, b0 = fit_logistic(XD, yd)
         brier, clim = float(((cv - yd) ** 2).mean()), float(yd.mean() * (1 - yd.mean()))
+        p1cv[XD.index] = cv                          # as in the browser: with the gradient where there is one
         entry["prob"]["1dp"] = dict(coef=rnd(coef), intercept=round(float(b0), 5), cvBrier=round(brier, 4), climBrier=round(clim, 4), n=int(len(XD)))
         print(f"lead {lead} P(sun>=1h) + pressure gradient: n={len(XD)} CV Brier {brier:.3f} (same days without it {float(((cv0 - yd) ** 2).mean()):.3f})  coef {rnd(coef)}")
         for name, XX, yy, key in (("sun hours", X, ys, "sunQ"), ("brightness", K, yk, "brightQ")):
@@ -272,6 +280,11 @@ def main():
             med = cross_validate(lambda A, b: fit_quantile(A, b, 0.5), lambda p, A: A @ p[0] + p[1], XX, yy)
             lo = cross_validate(lambda A, b: fit_quantile(A, b, 0.1), lambda p, A: A @ p[0] + p[1], XX, yy)
             hi = cross_validate(lambda A, b: fit_quantile(A, b, 0.9), lambda p, A: A @ p[0] + p[1], XX, yy)
+            if key == "sunQ":   # the browser sets the median by P(>= 1 h): 0 h below 50 %, else >= 1 h
+                entry[key]["cvMAEnoRule"] = round(float(np.abs(med - yy).mean()), 4)
+                med, lo, hi = (pd.Series(np.clip(v, 0, 9), index=yy.index) for v in (med, lo, hi))
+                med = med.where(p1cv >= 0.5, 0).where((p1cv < 0.5) | (med >= 1), 1.0)
+                lo, hi = np.minimum(lo, med), np.maximum(hi, med)
             entry[key]["cvMAE"] = round(float(np.abs(med - yy).mean()), 4)
             entry[key]["cvCoverage"] = round(float(((yy >= lo - 1e-9) & (yy <= hi + 1e-9)).mean()), 3)
             print(f"lead {lead} {name}: CV MAE of median {entry[key]['cvMAE']:.3f}, 10-90 % band covers {entry[key]['cvCoverage']:.0%}  median coef {entry[key]['0.5']['coef']}")

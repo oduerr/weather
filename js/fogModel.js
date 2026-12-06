@@ -95,8 +95,9 @@ window.FogModel = {
      ],
      "intercept": -0.0
     },
-    "cvMAE": 1.0147,
-    "cvCoverage": 0.865
+    "cvMAEnoRule": 1.0147,
+    "cvMAE": 0.8496,
+    "cvCoverage": 0.902
    },
    "brightQ": {
     "0.1": {
@@ -231,7 +232,8 @@ window.FogModel = {
      ],
      "intercept": 0.18097
     },
-    "cvMAE": 1.3522,
+    "cvMAEnoRule": 1.3522,
+    "cvMAE": 1.1495,
     "cvCoverage": 0.891
    },
    "brightQ": {
@@ -360,8 +362,9 @@ window.FogModel = {
      ],
      "intercept": 0.37803
     },
-    "cvMAE": 1.5012,
-    "cvCoverage": 0.898
+    "cvMAEnoRule": 1.5012,
+    "cvMAE": 1.3507,
+    "cvCoverage": 0.895
    },
    "brightQ": {
     "0.1": {
@@ -415,6 +418,7 @@ window.FogModel = {
    }
   }
  },
+ "sunMedianFollowsP1": true,
  "pressureGradient": {
   "model": "icon_eu",
   "payerne": [

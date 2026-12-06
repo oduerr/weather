@@ -94,10 +94,13 @@ This file captures project knowledge and guardrails so agents can make safe, hig
     track record (forecast 24 h ahead vs. measured); a time-height section of model cloud cover.
   - Fetches its own data (ignores `data` and `model`): Open-Meteo forecast (4 models at the
     fixed point `FogModel.lat/lon`, `timezone=UTC`), Open-Meteo previous-runs (`_previous_day1`),
-    BrightSky (measured `sunshine` / `solar`, DWD Konstanz), Open-Meteo `icon_seamless`
+    BrightSky (measured `sunshine` / `solar`, DWD Konstanz), Open-Meteo previous-runs
+    `pressure_msl` (ICON-EU) at Payerne and Strasbourg (`FogModel.pressureGradient`; one call gives
+    the live forecast and `_previous_day1`), Open-Meteo `icon_seamless`
     pressure levels for the selected location. Cached 30 min via `WeatherStorage` (`fog:*` keys).
   - `fogModel.js` is **generated** by `fit_fog_model.py` (logistic + linear-quantile coefficients
-    per lead, all ≥ 0). Do not edit it by hand; rerun the script to refit. The clear-sky formula
+    per lead, all ≥ 0; `prob['1dp']` is P(≥ 1 h) with the Payerne − Strasbourg pressure difference
+    as last input, used whenever the panel has it, else `prob['1']`). Do not edit it by hand; rerun the script to refit. The clear-sky formula
     exists twice (`clear_sky_day` in the script, `clearSkyDay` in the panel) and must stay identical.
   - Cards and track record only render within `NEAR_KM` (15 km) of the station; the cloud
     section renders for any location.

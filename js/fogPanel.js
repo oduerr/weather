@@ -21,6 +21,8 @@
  *  - Open-Meteo forecast API       (4 models: sunshine, radiation)
  *  - Open-Meteo previous-runs API  (the same, as forecast 24 h earlier)
  *  - BrightSky                     (measured sunshine / radiation, DWD Konstanz)
+ *  - Open-Meteo previous-runs API  (ICON-EU sea-level pressure at Payerne and
+ *                                   Strasbourg: the Courvoisier pressure gradient)
  *  - Open-Meteo forecast API       (icon_seamless pressure-level cloud cover)
  *
  * Own Plotly chart lives in #fog-chart, not #plot, so the view buttons and
@@ -163,6 +165,32 @@ window.FogPanel = (function () {
     return out;
   }
 
+  /**
+   * Daily mean sea-level pressure difference Payerne - Strasbourg (hPa) over the
+   * fitted UTC hours, from a two-location Open-Meteo response (array: Payerne first).
+   * Negative = Bise, strongly positive = south-westerly flow. `infix` is '' or
+   * '_previous_day1'. A day counts only if every hour is present.
+   */
+  function dailyPressureGradient(json, infix) {
+    const PG = window.FogModel.pressureGradient;
+    const out = {};
+    if (!PG || !Array.isArray(json) || json.length < 2) return out;
+    const [pay, str] = json.map(j => (j && j.hourly) || {});
+    const key = 'pressure_msl' + infix;
+    const t = pay.time || [], a = pay[key] || [], b = str[key] || [];
+    const acc = {};
+    for (let i = 0; i < t.length; i++) {
+      const hour = +t[i].slice(11, 13);
+      if (hour < PG.hoursUtc[0] || hour > PG.hoursUtc[1] || (str.time || [])[i] !== t[i]) continue;
+      if (!isNum(a[i]) || !isNum(b[i])) continue;
+      const x = acc[t[i].slice(0, 10)] || (acc[t[i].slice(0, 10)] = { sum: 0, n: 0 });
+      x.sum += a[i] - b[i]; x.n++;
+    }
+    const need = PG.hoursUtc[1] - PG.hoursUtc[0] + 1;
+    Object.keys(acc).forEach(day => { if (acc[day].n === need) out[day] = acc[day].sum / need; });
+    return out;
+  }
+
   /** Measured daily sunshine hours and radiation (Wh/m2) from BrightSky hourly records (UTC). */
   function dailyObservations(weather) {
     const acc = {};
@@ -189,9 +217,12 @@ window.FogPanel = (function () {
    * @param {number} lead    0, 1 or 2 (which coefficient set)
    * @param {{sun:number,k:number}} prev  yesterday's sunshine hours / brightness
    * @param {number} clear   clear-sky Wh/m2 of that day (already scaled)
+   * @param {string} [dateStr]  day (for the hourly chances)
+   * @param {number} [dp]  pressure gradient Payerne - Strasbourg (hPa); without it
+   *        P(>= 1 h) uses the coefficient set fitted without it
    * @returns null if a needed model is missing
    */
-  function predictDay(fc, lead, prev, clear, dateStr) {
+  function predictDay(fc, lead, prev, clear, dateStr, dp) {
     const FM = window.FogModel;
     let L = FM.leads[String(lead)], coefLead = lead;
     // ICON-D2 only reaches 48 h: without it, use the coefficient set fitted without it.
@@ -199,9 +230,15 @@ window.FogPanel = (function () {
     if (!fc || L.models.some(m => !fc[m]) || !prev) return null;
     const xs = L.models.map(m => fc[m].sun).concat([prev.sun]);
     const xk = L.models.map(m => clip(fc[m].rad / clear, 0, 1.1)).concat([prev.k]);
-    const p1 = sigmoid(dot(L.prob['1'].coef, xs) + L.prob['1'].intercept);
+    const useDp = isNum(dp) && !!L.prob['1dp'];
+    const P1 = useDp ? L.prob['1dp'] : L.prob['1'];
+    const p1base = sigmoid(dot(L.prob['1'].coef, xs) + L.prob['1'].intercept);
+    const p1 = useDp ? sigmoid(dot(P1.coef, xs.concat([dp])) + P1.intercept) : p1base;
     const p3raw = sigmoid(dot(L.prob['3'].coef, xs) + L.prob['3'].intercept);
-    const p3 = Math.min(p1, p3raw);
+    // The pressure gradient only enters P(>= 1 h). Keep P(>= 3 h | >= 1 h) from the
+    // models alone and rescale, so >= 3 h follows the same correction (cross-validated:
+    // as good or slightly better than leaving >= 3 h unchanged).
+    const p3 = Math.min(p1, p3raw * p1 / p1base);
     const q = (set, x, hi) => ['0.1', '0.5', '0.9']
       .map(k => clip(dot(set[k].coef, x) + set[k].intercept, 0, hi))
       .sort((a, b) => a - b);
@@ -215,8 +252,17 @@ window.FogPanel = (function () {
       // Which coefficient set produced this, and its cross-validated Brier skill
       // for "≥ 1 h sun" (1 = perfect, 0 = no better than the base rate).
       coefLead,
-      skill: 1 - L.prob['1'].cvBrier / L.prob['1'].climBrier
+      dp: useDp ? dp : null,
+      skill: 1 - P1.cvBrier / P1.climBrier
     };
+  }
+
+  /** Flow regime from the Payerne - Strasbourg pressure difference (Courvoisier). */
+  function dpWord(dp) {
+    if (dp <= -2) return 'Bise, fog layer lifted';
+    if (dp < -0.5) return 'light Bise';
+    if (dp <= 2) return 'weak gradient';
+    return 'south-westerly, mixed air';
   }
 
   function brightnessWord(k) {
@@ -240,7 +286,8 @@ window.FogPanel = (function () {
     const models = FM.models.join(',');
     const loc = `latitude=${FM.lat}&longitude=${FM.lon}`;
     const today = dayStr(new Date());
-    const [fc, prev, obs] = await Promise.all([
+    const PG = FM.pressureGradient;
+    const [fc, prev, obs, dp] = await Promise.all([
       getJson('Fog: models',
         `https://api.open-meteo.com/v1/forecast?${loc}&hourly=sunshine_duration,shortwave_radiation&models=${models}&past_days=1&forecast_days=4&timezone=UTC`,
         `fog:fc:${today}`).catch(e => { console.warn(e); return null; }),
@@ -249,9 +296,14 @@ window.FogPanel = (function () {
         `fog:prev:${today}`).catch(e => { console.warn(e); return null; }),
       getJson('Fog: measured sunshine',
         `https://api.brightsky.dev/weather?lat=${FM.lat}&lon=${FM.lon}&date=${addDays(today, -9)}&last_date=${addDays(today, 1)}&tz=UTC`,
-        `fog:obs:${today}`).catch(e => { console.warn(e); return null; })
+        `fog:obs:${today}`).catch(e => { console.warn(e); return null; }),
+      // one call gives both the live forecast ('') and the runs of the day before
+      PG ? getJson('Fog: pressure Payerne / Strasbourg',
+        `https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${PG.payerne[0]},${PG.strasbourg[0]}&longitude=${PG.payerne[1]},${PG.strasbourg[1]}` +
+        `&hourly=pressure_msl,pressure_msl_previous_day1&models=${PG.model}&past_days=8&forecast_days=4&timezone=UTC`,
+        `fog:dp:${today}`).catch(e => { console.warn(e); return null; }) : null
     ]);
-    return { fc, prev, obs, today };
+    return { fc, prev, obs, dp, today };
   }
 
   function loadProfile(lat, lon) {
@@ -268,6 +320,8 @@ window.FogPanel = (function () {
     const fcDaily = cal.fc ? dailyFromHourly(cal.fc.hourly, FM.models, '') : {};
     const prevDaily = cal.prev ? dailyFromHourly(cal.prev.hourly, FM.models, '_previous_day1') : {};
     const obs = cal.obs ? dailyObservations(cal.obs.weather) : {};
+    const dpNow = cal.dp ? dailyPressureGradient(cal.dp, '') : {};
+    const dpPrev = cal.dp ? dailyPressureGradient(cal.dp, '_previous_day1') : {};
     const clear = day => clearSkyDay(day, FM.lat, FM.lon) * FM.clearSkyScale;
     const measured = day => (obs[day] && obs[day].complete)
       ? { sun: obs[day].sun, k: clip(obs[day].rad / clear(day), 0, 1.1), measured: true }
@@ -279,7 +333,7 @@ window.FogPanel = (function () {
     let chain = measured(addDays(cal.today, -1));
     for (let lead = 0; lead <= 2; lead++) {
       const day = addDays(cal.today, lead);
-      const f = predictDay(fcDaily[day], lead, chain, clear(day), day);
+      const f = predictDay(fcDaily[day], lead, chain, clear(day), day, dpNow[day]);
       days.push({ day, lead, f, prevMeasured: !!(chain && chain.measured), obs: obs[day] || null, clear: clear(day) });
       chain = measured(day) || (f ? { sun: f.sun[1], k: f.k[1], measured: false } : null);
     }
@@ -290,7 +344,7 @@ window.FogPanel = (function () {
     for (let back = 7; back >= 1; back--) {
       const day = addDays(cal.today, -back);
       const m = measured(day), before = measured(addDays(day, -1));
-      const f = predictDay(prevDaily[day], 1, before, clear(day));
+      const f = predictDay(prevDaily[day], 1, before, clear(day), undefined, dpPrev[day]);
       if (m || f) past.push({ day, f, m, inSample: day <= FM.trainedTo });
     }
     return { days, past };
@@ -393,6 +447,7 @@ window.FogPanel = (function () {
       ${soFar}
       ${hourStrip(d.day, f)}
       <div class="fog-note">Raw models, hours of sun: ${raw}</div>
+      ${f.dp !== null ? `<div class="fog-note">Pressure Payerne − Strasbourg ${f.dp >= 0 ? '+' : '−'}${Math.abs(f.dp).toFixed(1)} hPa (${dpWord(f.dp)})</div>` : ''}
       <div class="fog-note fog-lead">${leadNote(d.lead, f)}</div>
     </div>`;
   }
@@ -578,6 +633,7 @@ window.FogPanel = (function () {
         const leads = FM.leads;
         document.getElementById('fog-foot').innerHTML =
           `Method: logistic and quantile regression on ${FM.models.map(m => MODEL_LABEL[m] || m).join(', ')} sunshine and radiation plus the previous day's measurement, ` +
+          `and for "≥ 1 h sun" also the sea-level pressure difference Payerne − Strasbourg (ICON-EU, ${FM.pressureGradient ? FM.pressureGradient.hoursUtc.join('–') : '6–15'} UTC; negative means Bise; the predictor of Courvoisier's fog-top rule), ` +
           `fitted on ${leads['1'].n} winter days (${FM.trainedFrom} to ${FM.trainedTo}) at ${FM.station}. ` +
           `Skill on each card is the cross-validated Brier skill score for "≥ 1 h sun" at that lead: 1 is perfect, 0 is no better than always quoting the long-term frequency. The same-day value is optimistic, because its test data include model runs from the day itself. ` +
           `"Sun by the hour" is the chance of at least ${FM.hourMinSun || 20} minutes of sun within that hour (the number is the highest hour; a full-height bar is that value, or 30 % if it is lower); it follows from the day's chance and the typical time of day, not from hourly model output. ` +
@@ -599,7 +655,7 @@ window.FogPanel = (function () {
 
   // Exposed pieces are shared with js/fogLayerPanel.js and used from the console.
   return {
-    render, predictDay, dailyFromHourly, dailyObservations, clearSkyDay, computeCalibrated, buildSection,
+    render, predictDay, dailyFromHourly, dailyObservations, dailyPressureGradient, clearSkyDay, computeCalibrated, buildSection,
     getJson, loadCalibrationData, isNear, sunGeometry, localStartHour, LEVELS
   };
 })();
